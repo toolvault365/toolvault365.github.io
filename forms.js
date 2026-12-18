@@ -1,6 +1,7 @@
 import {groups,actions,isStock,available,day,value} from './store.js'
 import {isSampleCode} from './samples.js'
 import {photoFields} from './photos.js'
+import {placePicker} from './place-ui.js'
 import {escape,icon,button,empty,groupTile,status,baht,number,date} from './view.js'
 
 function options(entries,selected) {
@@ -21,7 +22,7 @@ function choices(items) {
   <span><b>${escape(i.name)}</b><small>${escape(i.id)}</small></span></label>`).join('')
 }
 const pick = (list,selected)=>select('รายการ','codes',list.map(i=>[i.id,i.id+' · '+i.name+(isStock(i)?' ('+number(i.quantity)+' '+i.unit+')':'')]),selected)
-export function registration(group) {
+export function registration(group,places,selected) {
   return form('add',
     photoFields+
     select('กลุ่ม','group',Object.entries(groups).map(([key,[name]])=>[key,name]),group)+
@@ -29,7 +30,7 @@ export function registration(group) {
     pair(field('ประเภท','typeName','required list="type-options"'),field('รหัสย่อประเภท','prefix','required pattern="[a-zA-Z0-9]{2,6}" title="ตัวอักษรภาษาอังกฤษหรือตัวเลข 2–6 ตัว"'))+
     '<datalist id="type-options"></datalist><small id="code-preview"></small>'+
     pair(field('ยี่ห้อ','brand'),field('รุ่น','model'))+
-    field('ที่จัดเก็บ','location','placeholder="เช่น ห้องช่าง / ตู้ A / ชั้น 2"')+
+    placePicker(places,selected)+
     '<div id="mode">'+select('วิธีจัดเก็บ','mode',[['single','รายชิ้น'],['stock','นับจำนวน']])+'</div>'+
     '<fieldset id="stock-fields">'+pair(field('จำนวนเริ่มต้น','quantity',amount+' value="0"'),field('หน่วยนับ','unit','required value="ชิ้น"'))+
     field('แจ้งเตือนเมื่อเหลือไม่เกิน','minimum',amount+' value="0"')+'</fieldset>'+price,'บันทึกทะเบียน')
@@ -93,7 +94,9 @@ export function detail(i) {
     i.group!=='TL'?'':available(i)?act('borrow','ยืม','ArrowUpRight','primary'):act('back','คืน','ArrowDownLeft','primary')
   return `<div class="row detail">${groupTile(i)}<div class="grow"><b>${escape(i.name)}</b><small>${escape(i.id)}</small></div>${status(i)}</div>
     ${isSampleCode(i.id)?'':act('photos',i.photoCount?'ดูและจัดการรูปภาพ ('+i.photoCount+'/5)':'เพิ่มรูปภาพ','ImagePlus','secondary wide manage-photos')}
-    <dl>${line('ประเภท',i.typeName)}${line('ยี่ห้อ / รุ่น',[i.brand,i.model].filter(Boolean).join(' '))}${line('ที่จัดเก็บ',i.location)}
+    <div class="place-detail"><div><small>ที่จัดเก็บ</small>${i.placeCode?button('open-place',escape(i.location)+'<br>'+escape(i.placeCode),'','link',i.placeId):'<span>'+escape(i.location||'ยังไม่ระบุ')+'</span>'}</div>
+      ${act('move',i.location?'ย้ายที่เก็บ':'ระบุที่เก็บ','MapPin','link')}</div>
+    <dl>${line('ประเภท',i.typeName)}${line('ยี่ห้อ / รุ่น',[i.brand,i.model].filter(Boolean).join(' '))}
     ${line('มูลค่า',baht(value(i)))}${isStock(i)?line('ต้นทุนเฉลี่ย',i.quantity?baht(value(i)/i.quantity):'—')+line('จุดสั่งซื้อ',number(i.minimum)+' '+i.unit):''}
     ${line('ใบยืม',i.number)}${line('ผู้ยืม',i.borrower)}${i.due?line('กำหนดคืน',date(i.due)):''}</dl>
     <div class="commands">${commands}${act('label','ฉลาก QR','QrCode')}</div>`

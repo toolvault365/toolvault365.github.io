@@ -1,5 +1,7 @@
 import {reference,run,read,watch,bytes,serverTime} from './backend.js'
 import {samplesRef,saveSample,isSampleCode,completeSamples,seed} from './samples.js'
+import {indexPlaces,copyTree,editTree,assignPlace,moveItem} from './places.js'
+const locationsRef=reference('settings','locations')
 
 export const groups = {
   TL: ['เครื่องมือช่าง','Drill','DR','สว่าน'],
@@ -13,7 +15,7 @@ export const available = item => !isStock(item) && !item.loanId
 export const day = (date=new Date()) => new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Bangkok'}).format(date)
 export const overdue = item => item.loanId && item.due < day()
 export const value = item => isStock(item) ? item.totalSatang : item.costSatang
-export const actions = {add:'ลงทะเบียน',photos:'แก้ไขรูปภาพ',borrow:'ยืม',back:'คืน',receive:'รับเข้า',issue:'เบิกออก'}
+export const actions = {add:'ลงทะเบียน',photos:'แก้ไขรูปภาพ',borrow:'ยืม',back:'คืน',receive:'รับเข้า',issue:'เบิกออก',place:'จัดการที่เก็บ',move:'ย้ายที่เก็บ'}
 export const roundQty = n => Math.round(n * 1000) / 1000
 const ensure = (valid,message) => { if(!valid) throw new Error(message) }
 
@@ -21,9 +23,10 @@ export function subscribe(onData,onError) {
   return watch(samplesRef,data=>{
     if(!data) return onData(null)
     const samples=completeSamples(data.samples)
-    const items=data.items.concat(samples?.items || [])
+    const items=data.items.concat(samples?.items || []).map(item=>({...item}))
+    const places=indexPlaces(data.places,items)
     const events=data.events.concat(samples?.events || []).sort((a,b)=>b.at.toMillis()-a.at.toMillis()).slice(0,50)
-    onData({items,events,batch:samples?.batch || ''})
+    onData({items,events,places,batch:samples?.batch || ''})
   },onError,()=>seed(crypto.randomUUID(),day))
 }
 
@@ -80,7 +83,12 @@ async function register(tx,input,revision) {
   const ref = reference('items',id)
   ensure(!(await tx.get(ref)).exists(),'รหัสนี้ถูกใช้แล้ว กรุณาตรวจสอบเลขลำดับ')
   const stock = group==='SP' || group==='CS' || (group==='AC' && input.mode==='stock')
-  const item = {name, group, brand, model, location, typeName, prefix, createdAt:serverTime()}
+  const item = {name, group, brand, model, location:location||'', typeName, prefix, createdAt:serverTime()}
+  if(input.placeId) {
+    const tree=copyTree((await tx.get(locationsRef)).data())
+    Object.assign(item,assignPlace(tree,'',input.placeId))
+    tx.set(locationsRef,tree)
+  }
   const cost = money(input.price)
   if(stock) {
     const count = Number(input.quantity)===0 ? 0 : quantity(input.quantity)
@@ -160,13 +168,29 @@ export async function save(action,input,user,operationId) {
       return saveSample(tx,action,input,operationId,changeStock,loanChanges)
     }
     const previous = await tx.get(event)
-    if(previous.exists()) return previous.data()
-    let result
+    if(previous.exists()) {
+      if(action==='place') return {...previous.data(),tree:(await tx.get(locationsRef)).data()}
+      return previous.data()
+    }
+    let result,updatedTree
     if(action==='add') result = await register(tx,input,operationId)
     else if(action==='photos') result = await editPhotos(tx,input,operationId)
+    else if(action==='place') {
+      const tree=copyTree((await tx.get(locationsRef)).data())
+      const samples=input.kind==='delete'?(await tx.get(samplesRef)).data()?.items:[]
+      result={...editTree(tree,input,operationId,samples),codes:[]}
+      tx.set(locationsRef,tree)
+      updatedTree=tree
+    }
     else {
       const items = await loadItems(tx,input.codes)
-      if(action==='borrow' || action==='back') result = await loan(tx,action,input,items,operationId)
+      if(action==='move' && items.length===1) {
+        const tree=copyTree((await tx.get(locationsRef)).data())
+        const {change,description}=moveItem(tree,items[0],input)
+        tx.update(items[0].ref,change)
+        tx.set(locationsRef,tree)
+        result={codes:input.codes,description}
+      } else if(action==='borrow' || action==='back') result = await loan(tx,action,input,items,operationId)
       else {
         ensure(['receive','issue'].includes(action) && items.length===1,'ตรวจสอบประเภทรายการ')
         result = changeStock(action,input,items[0])
@@ -174,6 +198,7 @@ export async function save(action,input,user,operationId) {
       }
     }
     tx.set(event,{...result, action, by:user.uid, note:input.note || '', at:serverTime()})
-    return result
+    // The commit can finish before onSnapshot reaches an open registration form.
+    return updatedTree?{...result,tree:updatedTree}:result
   })
 }

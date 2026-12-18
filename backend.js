@@ -2,7 +2,7 @@
 export const publicTrial = true
 const mode = new URLSearchParams(location.search).get('mode')
 // Pre-trial printed QR labels have only #item/... and belong to the private inventory.
-export const trial = publicTrial && (mode==='demo' || (mode!=='live' && !location.hash.startsWith('#item/')))
+export const trial = publicTrial && (mode==='demo' || (mode!=='live' && !/^#(item|place)\//.test(location.hash)))
 export const trialURL = new URL('./?mode=demo',location.href).href
 export const liveURL = new URL('./?mode=live',location.href).href
 

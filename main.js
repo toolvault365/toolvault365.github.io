@@ -6,6 +6,8 @@ import {photoEditor} from './photos.js'
 import {setSamples,sampleCount} from './samples.js'
 import {clearFilters,filterPanel} from './view.js'
 import {version} from './package.json'
+import {indexPlaces,pathCode} from './places.js'
+import {placesPage,moveForm,placeForm,placeOptions,updatePlaceFields} from './place-ui.js'
 import {subscribe,save,actions} from './store.js'
 import {escape,button,tool,empty,signin,shell,dashboard,inventory,history,warningList,settings,quick} from './view.js'
 import {registration,transaction,refreshRegister,refreshReturn,detail,editImages} from './forms.js'
@@ -14,15 +16,21 @@ import jsQR from 'jsqr'
 
 const $=selector=>document.querySelector(selector)
 const root=$('#root'), panel=$('#panel')
-const state={user:null,online:false,items:[],events:[],page:'home',...clearFilters,batch:'',dark:false}
+const placeEditor=$('#place-editor')
+const state={user:null,online:false,items:[],events:[],places:indexPlaces(),placePage:'',page:'home',...clearFilters,batch:'',dark:false}
 try { state.dark=localStorage.getItem('tv365-theme')==='dark' } catch {}
 const pages = {
-  home:dashboard, inventory, settings,
+  home:dashboard, inventory, settings, places:placesPage,
   history: s=>'<div class="heading"><h1>ประวัติ</h1><small>50 รายการล่าสุด</small></div><section class="card">'+history(s.events)+'</section>',
   alerts: s=>'<div class="heading"><h1>การแจ้งเตือน</h1></div><section class="card">'+warningList(s.items,true)+'</section>'
 }
 let stop=()=>{},authSequence=0,noticeTimer,camera,requestNumber=0,busy=false
-let requestedCode=location.hash.startsWith('#item/')?location.hash.slice(6):''
+let requestedCode=/^#(item|place)\//.test(location.hash)?location.hash:''
+window.addEventListener('hashchange',()=>{
+  if(!/^#(item|place)\//.test(location.hash)) return
+  if(!state.online || busy || panel.open || placeEditor.open) return
+  findCode(location.hash)
+})
 let permissionMessage=''
 let editor=null
 
@@ -50,6 +58,8 @@ function render() {
   }
   const submit=panel.querySelector('.submit')
   if(submit) submit.disabled=!state.online || busy
+  const placeSubmit=placeEditor.querySelector('.submit')
+  if(placeSubmit) placeSubmit.disabled=!state.online || busy
   const error=panel.querySelector('.form-error')
   if(error && !state.online) error.textContent='การเชื่อมต่อขาดหาย เก็บข้อมูลในฟอร์มไว้แล้ว'
   if(error && state.online && error.textContent.startsWith('การเชื่อมต่อ')) error.textContent=''
@@ -88,7 +98,7 @@ setInterval(()=>{if(!document.hidden && state.user && state.online) render()},60
 function reset() {
   stop()
   close()
-  Object.assign(state,{user:null,items:[],events:[],page:'home',online:false,...clearFilters,batch:''})
+  Object.assign(state,{user:null,items:[],events:[],places:indexPlaces(),placePage:'',page:'home',online:false,...clearFilters,batch:''})
   $('#toast').classList.remove('show')
   root.innerHTML=signin(permissionMessage)
 }
@@ -139,6 +149,8 @@ function stopVideo() {
   camera=null
 }
 function close() {
+  placeEditor.close()
+  placeEditor.replaceChildren()
   stopVideo()
   panel.close()
   panel.replaceChildren()
@@ -155,13 +167,22 @@ function modal(title,content) {
   }
 }
 panel.oncancel=e=>{e.preventDefault();if(!busy) close()}
-function go(page) {
+function go(page,overrides={}) {
   close()
-  Object.assign(state,{page,...clearFilters})
+  Object.assign(state,{page,placePage:'',...clearFilters,...overrides})
   render()
   window.scrollTo(0,0)
 }
 function findCode(raw) {
+  const text=raw.trim()
+  if(text.includes('#place/') || pathCode.test(text)) {
+    const place=text.includes('#place/') ? state.places.byId.get(text.split('#place/').pop()) : state.places.byCode.get(text.toUpperCase())
+    if(!place?.id) {
+      if(panel.querySelector('#lookup')) close()
+      return notify('ไม่พบที่เก็บนี้ในคลังปัจจุบัน')
+    }
+    return go('places',{placePage:place.id})
+  }
   const code=raw.trim().split('#item/').pop().toUpperCase()
   const found=state.items.find(i=>i.id===code)
   if(!found) return notify('ไม่พบรหัสนี้ในคลัง')
@@ -200,7 +221,7 @@ async function manageImages(item) {
 function scanner() {
   modal('สแกน QR',`<video muted playsinline hidden></video>
     <button data-act="camera" class="secondary wide">เปิดกล้องสแกน QR</button>
-    <form id="lookup"><label>หรือกรอกรหัสทะเบียน<input name="code" placeholder="TL-DR-0001" required></label>
+    <form id="lookup"><label>รหัสทะเบียนหรือรหัสที่เก็บ<input name="code" placeholder="TL-DR-0001 หรือ B01-R01" required></label>
     <button class="primary">ค้นหาในคลัง</button></form>`)
 }
 async function scan() {
@@ -242,6 +263,60 @@ function label(id) {
   if(trial) $('.label').insertAdjacentHTML('afterend','<p>ฉลากทดลองเปิดชุดตัวอย่างในหน้าใหม่ รายการที่เพิ่มเองจะค้นหาได้เฉพาะในหน้านี้</p>')
 }
 
+function placeLabel(id) {
+  const p=state.places.byId.get(id)
+  if(!p?.id) return notify('ไม่พบที่เก็บ')
+  modal('ฉลาก QR ที่จัดเก็บ','<div class="label place-label"><canvas></canvas><div><b>'+escape(p.name)+'</b><strong>'+p.code+'</strong><span>'+escape(p.path)+'</span></div></div>'+
+    '<p>'+(trial?'โหมดทดลอง · ที่เก็บที่สร้างใหม่สแกนได้ภายในหน้าที่ทดลองอยู่เท่านั้น':'สแกนเพื่อดูของในตำแหน่งนี้และที่เก็บย่อยทั้งหมด')+'</p>'+
+    button('print-now','พิมพ์ฉลาก','Printer','primary wide'))
+  QRCode.toCanvas($('.label canvas'),(trial?trialURL:liveURL)+'#place/'+id,{width:480,margin:4,errorCorrectionLevel:'M'})
+}
+function showPlaceEditor(kind,id,inline=false) {
+  const p=state.places.byId.get(id)
+  if(!p || (!p.id && kind!=='create')) return notify('ไม่พบที่เก็บ')
+  placeEditor.innerHTML=placeForm(state.places,kind,p)
+  const form=placeEditor.querySelector('form')
+  form.dataset.operation=crypto.randomUUID()
+  form.dataset.inline=inline?'yes':'no'
+  updatePlaceFields(form,state.places)
+  placeEditor.showModal()
+}
+placeEditor.oncancel=e=>{if(busy) e.preventDefault()}
+placeEditor.onclose=()=>{if(!placeEditor.open) placeEditor.replaceChildren()}
+placeEditor.addEventListener('submit',async e=>{
+  e.preventDefault()
+  if(busy || !state.online) return
+  const form=e.target
+  const input={...Object.fromEntries(new FormData(form)),codes:[]}
+  const error=form.querySelector('.form-error')
+  error.textContent=''
+  busy=true
+  form.inert=true
+  try {
+    const result=await save('place',input,state.user,form.dataset.operation)
+    if(!form.isConnected) return
+    if(input.kind==='create' && !state.places.byId.has(result.placeId)) {
+      state.places=indexPlaces(result.tree,state.items)
+    }
+    placeEditor.close()
+    if(form.dataset.inline==='yes') {
+      const pick=panel.querySelector('[name=placeId]')
+      pick.innerHTML=placeOptions(state.places,result.placeId)
+      pick.dispatchEvent(new Event('change',{bubbles:true}))
+      pick.focus()
+    } else {
+      go('places',{placePage:result.placeId})
+      notify(input.kind==='delete'?'ลบที่เก็บแล้ว':'บันทึกที่เก็บแล้ว')
+    }
+  } catch(err) {
+    error.textContent=err.code?'บันทึกไม่ได้ กรุณาตรวจสอบการเชื่อมต่อและสิทธิ์':err.message
+  } finally {
+    busy=false
+    form.inert=false
+    for(const submit of document.querySelectorAll('dialog .submit')) submit.disabled=!state.online
+  }
+})
+
 async function copyTrialLink() {
   try {
     await navigator.clipboard.writeText(trialURL)
@@ -265,6 +340,7 @@ document.addEventListener('click',e=>{
   const {act,id}=target.dataset
   if(act==='login' && !trial) return enter()
   if(act==='close') return close()
+  if(act==='cancel-place') return placeEditor.close()
   if(act==='logout' && !trial) return signout()
   if(act==='copy-trial' && publicTrial) return copyTrialLink()
   if(!state.user) return
@@ -276,6 +352,16 @@ document.addEventListener('click',e=>{
   }
   if(!state.online) return notify('กำลังรอการเชื่อมต่อ')
   if(Object.hasOwn(pages,act)) return go(act)
+  if(act==='open-place') return go('places',{placePage:id})
+  if(act==='place-filter') return go('inventory',{place:id?'id:'+id:'none'})
+  if(act==='place-qr') return placeLabel(id)
+  if(act==='move') {
+    const item=state.items.find(i=>i.id===id)
+    if(item) modal('ย้ายที่เก็บ',moveForm(item,state.places))
+    return
+  }
+  if(act==='inline-place') return showPlaceEditor('create',panel.querySelector('[name=placeId]').value,true)
+  if(act==='new-place'||act==='edit-place'||act==='delete-place') return showPlaceEditor(act==='new-place'?'create':act==='edit-place'?'edit':'delete',id)
   if(act==='filters') return modal('ตัวกรองคลัง',filterPanel(state))
   if(act==='clear') return go('inventory')
   if(act==='seed'||act==='purge') return sampleDialog(act==='purge')
@@ -286,13 +372,15 @@ document.addEventListener('click',e=>{
   if(act==='scan') return scanner()
   if(act==='label') return label(id)
   if(act==='print-now') return window.print()
-  if(act==='help') return modal('คู่มือการใช้งาน','<h3>เริ่มใช้งาน</h3><p>กดเพิ่มรายการ เลือกกลุ่มและตรวจรหัสย่อ เครื่องมือจะได้รับรหัสรายชิ้น ส่วนอะไหล่และวัสดุจะมียอดคงเหลือ</p><h3>ทำรายการ</h3><p>เลือกยืมหรือรับคืนจากหน้าแรก ติ๊กเครื่องมือที่ส่งมอบจริง รับเข้าและเบิกออกใช้หน่วยเดียวกับทะเบียน</p><h3>รุ่น '+version+'</h3><p>'+(trial?'ทดลองได้ทันที ข้อมูลและรูปที่เพิ่มใช้ได้ในหน้านี้เท่านั้น รีเฟรชเพื่อเริ่มใหม่':'คลังจริงเปิดให้บัญชี Google ที่ได้รับสิทธิ์เท่านั้น')+'</p><h3>รุ่น 0.4.0</h3><p>ชุดตัวอย่างมี 30 รายการพร้อมภาพการ์ตูน แตะที่รูปในหน้าข้อมูลทะเบียนเพื่อดูภาพใหญ่ ชุดเดิมจะได้รายการเพิ่มโดยอัตโนมัติ</p><h3>รุ่น 0.3.0</h3><p>เพิ่มรูปได้สูงสุด 5 รูป ถ่ายด้วยกล้องหรือเลือกรูปจากเครื่อง แตะภาพเพื่อขยาย ตั้งเป็นรูปหลัก หรือนำออก ระบบย่อรูปให้ก่อนบันทึก แตะรูปในหน้าทะเบียนเพื่อจัดการรูปภายหลัง</p><h3>รุ่น 0.2.0</h3><p>เลือกกลุ่มในคลัง หรือกดตัวกรองเพื่อเลือกหลายเงื่อนไข ล้างตัวกรองจะล้างคำค้นด้วย</p><p>เมนูพิเศษในตั้งค่าใช้เพิ่มและล้างชุดตัวอย่าง DEMO ได้ แยกใบยืมรหัส DEMO ออกจากรายการที่เพิ่มเอง</p><h3>รุ่น 0.1.0</h3><p>รองรับฉลาก QR สำหรับพิมพ์ผ่านเบราว์เซอร์และประวัติ 50 รายการล่าสุด ต้องออนไลน์เพื่อบันทึก</p>')
+  if(act==='help') return modal('คู่มือการใช้งาน','<h3>เริ่มใช้งาน</h3><p>กดเพิ่มรายการ เลือกกลุ่มและตรวจรหัสย่อ เครื่องมือจะได้รับรหัสรายชิ้น ส่วนอะไหล่และวัสดุจะมียอดคงเหลือ</p><h3>ทำรายการ</h3><p>เลือกยืมหรือรับคืนจากหน้าแรก ติ๊กเครื่องมือที่ส่งมอบจริง รับเข้าและเบิกออกใช้หน่วยเดียวกับทะเบียน</p><h3>รุ่น '+version+'</h3><p>ไปที่ ตั้งค่า → จัดการที่จัดเก็บ เริ่มจากพื้นที่ แล้วเพิ่มห้อง ตู้ ชั้น และกล่องได้ตามต้องการ เลือกเก็บของได้ทุกระดับ แตะฉลาก QR เพื่อพิมพ์และสแกนดูของรวมที่เก็บย่อย เปิดทะเบียนแล้วกดย้ายที่เก็บเพื่อเปลี่ยนตำแหน่ง</p><h3>รุ่น 0.5.0</h3><p>'+(trial?'ทดลองได้ทันที ข้อมูลและรูปที่เพิ่มใช้ได้ในหน้านี้เท่านั้น รีเฟรชเพื่อเริ่มใหม่':'คลังจริงเปิดให้บัญชี Google ที่ได้รับสิทธิ์เท่านั้น')+'</p><h3>รุ่น 0.4.0</h3><p>ชุดตัวอย่างมี 30 รายการพร้อมภาพการ์ตูน แตะที่รูปในหน้าข้อมูลทะเบียนเพื่อดูภาพใหญ่ ชุดเดิมจะได้รายการเพิ่มโดยอัตโนมัติ</p><h3>รุ่น 0.3.0</h3><p>เพิ่มรูปได้สูงสุด 5 รูป ถ่ายด้วยกล้องหรือเลือกรูปจากเครื่อง แตะภาพเพื่อขยาย ตั้งเป็นรูปหลัก หรือนำออก ระบบย่อรูปให้ก่อนบันทึก แตะรูปในหน้าทะเบียนเพื่อจัดการรูปภายหลัง</p><h3>รุ่น 0.2.0</h3><p>เลือกกลุ่มในคลัง หรือกดตัวกรองเพื่อเลือกหลายเงื่อนไข ล้างตัวกรองจะล้างคำค้นด้วย</p><p>เมนูพิเศษในตั้งค่าใช้เพิ่มและล้างชุดตัวอย่าง DEMO ได้ แยกใบยืมรหัส DEMO ออกจากรายการที่เพิ่มเอง</p><h3>รุ่น 0.1.0</h3><p>รองรับฉลาก QR สำหรับพิมพ์ผ่านเบราว์เซอร์และประวัติ 50 รายการล่าสุด ต้องออนไลน์เพื่อบันทึก</p>')
   if(act==='event') {
     const rec=state.events.find(i=>i.id===id)
-    return modal(actions[rec.action],'<p>'+escape(rec.description)+'</p><p>'+escape(rec.note)+'</p>'+rec.codes.map(c=>button('detail',escape(c),'Package','row',c)).join(''))
+    return modal(actions[rec.action],'<p>'+escape(rec.description)+'</p><p>'+escape(rec.note)+'</p>'+rec.codes.map(c=>button('detail',escape(c),'Package','row',c)).join('')+
+      (rec.placeId && state.places.byId.has(rec.placeId)?button('open-place','เปิดที่จัดเก็บ','MapPin','secondary wide',rec.placeId):''))
   }
   if(act==='add') {
-    modal('เพิ่มรายการ',registration(state.group||'TL'))
+    const selected=state.page==='places'?state.placePage:state.place.startsWith('id:')?state.place.slice(3):''
+    modal('เพิ่มรายการ',registration(state.group||'TL',state.places,selected))
     editor=photoEditor(panel.querySelector('form'))
     return refreshRegister(panel.querySelector('form'),state.items,'group')
   }
@@ -305,6 +393,12 @@ document.addEventListener('click',e=>{
   }
 })
 
+document.addEventListener('change',e=>{
+  const el=e.target
+  if(el.id==='place-jump') go('places',{placePage:el.value})
+  if(el.name==='parent') updatePlaceFields(el.form,state.places)
+  if(el.name==='placeId') panel.querySelector('.picked-path').textContent=state.places.byId.get(el.value)?.path||'เลือกได้ทุกระดับ'
+})
 document.addEventListener('input',e=>{
   const el=e.target
   if(el.id==='search' && state.online) {

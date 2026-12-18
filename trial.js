@@ -1,4 +1,5 @@
 // Page-local inventory. No Firebase imports, browser storage or sync between tabs.
+import {examplePlaces} from './places.js'
 export const reference=(name,id)=>({name,id})
 export const time=ms=>({toMillis:()=>ms,toDate:()=>new Date(ms)})
 export const serverTime=()=>time(Date.now())
@@ -8,11 +9,15 @@ let tables, listener
 const rows=name=>Array.from(tables[name],([id,data])=>({...data,id}))
 export function watch(samplesRef,onData,onError,createSamples) {
   // Keep edits across reconnects, even if the tester has cleared the samples.
-  if(!tables) tables={
-    items:new Map(), events:new Map(), loans:new Map(), counters:new Map(), photos:new Map(),
-    testing:new Map([[samplesRef.id,createSamples()]])
+  if(!tables) {
+    const samples=createSamples()
+    tables={
+      items:new Map(), events:new Map(), loans:new Map(), counters:new Map(), photos:new Map(),
+      settings:new Map([['locations',examplePlaces(samples.items)]]),
+      testing:new Map([[samplesRef.id,samples]])
+    }
   }
-  listener=()=>onData({items:rows('items'),events:rows('events'),samples:tables.testing.get(samplesRef.id)})
+  listener=()=>onData({items:rows('items'),events:rows('events'),samples:tables.testing.get(samplesRef.id),places:tables.settings.get('locations')})
   listener()
   return ()=>{listener=null}
 }

@@ -1,4 +1,4 @@
-import {SlidersHorizontal, ChevronLeft, FlaskConical, Link2, Trash2, LayoutDashboard, Package, History, Settings, ScanLine, Bell, Moon, Sun, Plus,
+import {FolderTree, MapPin, Pencil, SlidersHorizontal, ChevronLeft, FlaskConical, Link2, Trash2, LayoutDashboard, Package, History, Settings, ScanLine, Bell, Moon, Sun, Plus,
   Search, X, ArrowUpRight, ArrowDownLeft, PackagePlus, PackageMinus, QrCode, Check,
   ArrowRight, ChevronRight, LogOut, Drill, Cog, Nut, BatteryCharging, CheckCircle2,
   TriangleAlert, Clock3, Warehouse, CalendarDays, WifiOff, ShieldCheck, Printer,
@@ -10,7 +10,7 @@ import {publicTrial,trial,liveURL,trialURL} from './backend.js'
 const displayName = user=> (user.displayName?.trim() || user.providerData?.find(p=>p.displayName)?.displayName?.trim() || user.email.split('@')[0]).split(/\s+/)[0]
 const credit = '<p class="foot">Develop by Rerk Yanil</p>'
 
-const icons = {SlidersHorizontal,ChevronLeft,FlaskConical,Link2,Trash2,LayoutDashboard,Package,History,Settings,ScanLine,Bell,Moon,Sun,Plus,Search,
+const icons = {FolderTree,MapPin,Pencil,SlidersHorizontal,ChevronLeft,FlaskConical,Link2,Trash2,LayoutDashboard,Package,History,Settings,ScanLine,Bell,Moon,Sun,Plus,Search,
   X,ArrowUpRight,ArrowDownLeft,PackagePlus,PackageMinus,QrCode,Check,ArrowRight,ChevronRight,
   LogOut,Drill,Cog,Nut,BatteryCharging,CheckCircle2,TriangleAlert,Clock3,Warehouse,
   CalendarDays,WifiOff,ShieldCheck,Printer,Camera,RotateCw,Boxes,ClipboardList,UserRound,ImagePlus,ArrowLeft,Info,RefreshCw}
@@ -49,7 +49,7 @@ export function alerts(items) {
 
 export function shell(state) {
   const {page,user,dark,online,items}=state
-  const links = Object.entries(nav).map(([key,[title,symbol]])=>button(key,title,symbol,key===page?'active':'')).join('')
+  const links = Object.entries(nav).map(([key,[title,symbol]])=>button(key,title,symbol,key===(page==='places'?'settings':page)?'active':'')).join('')
   const warning = alerts(items).length
   const name = displayName(user)
   return `<aside>${brand}<nav>${links}</nav>
@@ -134,7 +134,9 @@ const states = {
   real:['ข้อมูลจริง',i=>!isSampleCode(i.id)]
 }
 export const clearFilters = {group:'',term:'',condition:'',brandFilter:'',place:''}
-export function filterPanel({items,group,condition,brandFilter,place}) {
+export function filterPanel({items,group,condition,brandFilter,place,places}) {
+  const storage=[...places.list.map(p=>['id:'+p.id,p.code+' · '+p.path])]
+  if(places.root.direct.length) storage.push(['none','ยังไม่ผูกที่เก็บ'],...[...new Set(places.root.direct.map(i=>i.location).filter(Boolean))].map(s=>['text:'+s,s]))
   function select(name,label,entries,current) {
     return '<label>'+label+'<select name="'+name+'"><option value="">ทั้งหมด</option>'+
       entries.map(([key,title])=>'<option value="'+escape(key)+'" '+(key===current?'selected':'')+'>'+escape(title)+'</option>').join('')+'</select></label>'
@@ -142,25 +144,31 @@ export function filterPanel({items,group,condition,brandFilter,place}) {
   const options = key => [...new Set(items.map(i=>i[key]).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'th')).map(s=>[s,s])
   return '<form id="filter-form">'+select('group','กลุ่ม',Object.entries(groups).map(([key,[name]])=>[key,name]),group)+
     select('condition','สถานะ / ชุดข้อมูล',Object.entries(states).map(([key,[name]])=>[key,name]),condition)+
-    select('brandFilter','ยี่ห้อ',options('brand'),brandFilter)+select('place','ที่จัดเก็บ',options('location'),place)+
+    select('brandFilter','ยี่ห้อ',options('brand'),brandFilter)+select('place','ที่จัดเก็บ (รวมระดับย่อย)',storage,place)+
     '<div class="commands">'+button('clear','ล้างตัวกรอง','RotateCw','secondary')+'<button class="primary">ใช้ตัวกรอง</button></div></form>'
 }
-export function inventory({items,term,group,condition,brandFilter,place}) {
+export function inventoryRows(list) {
+  return list.map(i=>`
+    <button class="row" data-act="detail" data-id="${escape(i.id)}">${groupTile(i)}<span class="grow">
+    <b>${escape(i.name)}</b><small>${isSampleCode(i.id)?'<span class="sample-tag">ตัวอย่าง</span> ':''}${escape([i.id,i.brand,i.model,i.location].filter(Boolean).join(' · '))}</small></span>${status(i)}${icon('ChevronRight',16)}</button>`).join('')
+}
+export function inventory({items,term,group,condition,brandFilter,place,places}) {
+  const selected=place.startsWith('id:')?places.byId.get(place.slice(3)):null
+  const locationName=selected?.path || (place==='none'?'ยังไม่ผูกที่เก็บ':place.startsWith('text:')?place.slice(5):place?'ไม่พบที่เก็บ':'')
+  const matches=i=>!place || (selected?i.placeTrail?.includes(selected.id):!i.placeCode && (place==='none'||place==='text:'+i.location))
   const filter = button('group','ทั้งหมด','',!group?'active':'')+Object.entries(groups).map(([key,[name]])=>button('group',name,'',group===key?'active':'',key)).join('')
   const list=items.filter(i=>(!group || group===i.group) && (!condition || states[condition][1](i)) &&
-    (!brandFilter || i.brand===brandFilter) && (!place || i.location===place) &&
-    [i.id,i.name,i.brand,i.model,i.typeName,i.location,i.borrower].join(' ').toLowerCase().includes(term.trim().toLowerCase()))
-  const summary=[groups[group]?.[0],states[condition]?.[0],brandFilter,place,term.trim()].filter(Boolean)
+    (!brandFilter || i.brand===brandFilter) && matches(i) &&
+    [i.id,i.name,i.brand,i.model,i.typeName,i.location,i.placeCode,i.borrower].join(' ').toLowerCase().includes(term.trim().toLowerCase()))
+  const summary=[groups[group]?.[0],states[condition]?.[0],brandFilter,locationName,term.trim()].filter(Boolean)
   list.sort((a,b)=>a.id.localeCompare(b.id))
-  return `<div class="heading"><h1>คลัง <small>${number(list.length)} รายการ</small></h1></div>
+  return `<div class="heading"><h1>คลัง <small>${number(list.length)} รายการ</small></h1>${button('places','ที่จัดเก็บ','FolderTree','link place-open')}</div>
     <div class="filters">
       ${button('filters','ตัวกรอง','SlidersHorizontal','filter-open'+(summary.length?' enabled':''))}
       ${filter}
     </div>
     ${summary.length?'<div class="filter-info"><span>'+escape(summary.join(' · '))+'</span>'+button('clear','ล้างตัวกรอง','X','link')+'</div>':''}
-    <section class="card">${list.length?list.map(i=>`
-    <button class="row" data-act="detail" data-id="${escape(i.id)}">${groupTile(i)}<span class="grow">
-    <b>${escape(i.name)}</b><small>${isSampleCode(i.id)?'<span class="sample-tag">ตัวอย่าง</span> ':''}${escape([i.id,i.brand,i.model,i.location].filter(Boolean).join(' · '))}</small></span>${status(i)}${icon('ChevronRight',16)}</button>`).join(''):
+    <section class="card">${list.length?inventoryRows(list):
     empty(term?'ไม่พบรายการ':'ยังไม่มีทะเบียนในกลุ่มนี้',term?'ลองค้นหาด้วยชื่อหรือรหัสอื่น':'กด + ด้านขวาบนเพื่อเพิ่มรายการ','Package')}</section>`
 }
 export function settings({user,dark,batch}) {
@@ -168,6 +176,7 @@ export function settings({user,dark,batch}) {
     <section class="card settings"><div class="row">${icon(trial?'FlaskConical':'UserRound')}<span class="grow"><b>${trial?'โหมดทดลอง':escape(displayName(user))}</b>
       ${trial?'<small>ข้อมูลและรูปที่เพิ่มอยู่ในหน้านี้เท่านั้น รีเฟรชเพื่อเริ่มใหม่ด้วยชุดตัวอย่าง 30 รายการ</small>':''}</span></div>
     ${publicTrial?button('copy-trial','คัดลอกลิงก์ทดลอง','Link2','row link'):''}
+    ${button('places','จัดการที่จัดเก็บ','FolderTree','row')}
     ${button('theme','โหมดมืด <span class="tag">'+(dark?'เปิด':'ปิด')+'</span>','Moon','row')}
     ${button('help','คู่มือการใช้งาน','Info','row')}
     ${trial?'<a class="row live-link" href="'+escape(liveURL)+'" target="_blank" rel="noopener">'+icon('ShieldCheck')+'เปิดคลังจริงด้วยบัญชี Google '+icon('ArrowUpRight',16)+'</a>':button('logout','ออกจากระบบ','LogOut','row danger')}</section>

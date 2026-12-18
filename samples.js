@@ -1,4 +1,5 @@
-import {reference,run,time} from './backend.js'
+import {reference,run,time,trial} from './backend.js'
+import {examplePlaces,moveItem} from './places.js'
 
 export const samplesRef = reference('testing','sampleInventory')
 export const isSampleCode = code => code.startsWith('DEMO-')
@@ -85,7 +86,13 @@ export function setSamples(previousBatch,today) {
       if(current.batch!==previousBatch) throw new Error('ชุดตัวอย่างเปลี่ยนแล้ว กรุณาตรวจสอบอีกครั้ง')
       tx.delete(samplesRef)
     } else if(!current) {
-      tx.set(samplesRef,seed(batch,today))
+      const data=seed(batch,today)
+      if(trial) {
+        const tree=(await tx.get(reference('settings','locations'))).data()
+        examplePlaces(data.items)
+        for(const item of data.items) if(!tree.nodes.some(n=>n.id===item.placeId)) item.placeId=''
+      }
+      tx.set(samplesRef,data)
     }
   })
 }
@@ -100,7 +107,12 @@ export async function saveSample(tx,action,input,operationId,changeStock,loanCha
   const items=data.items.filter(i=>codes.includes(i.id))
   if(!items.length || items.length!==codes.length) throw new Error('กรุณาแยกรายการตัวอย่างออกจากรายการจริง')
   let result
-  if(action==='borrow'||action==='back') {
+  if(action==='move' && items.length===1) {
+    const tree=(await tx.get(reference('settings','locations'))).data() || {nodes:[]}
+    const {change,description}=moveItem(tree,items[0],input,true)
+    Object.assign(items[0],change)
+    result={description}
+  } else if(action==='borrow'||action==='back') {
     if(action==='borrow') data.lastLoan++
     const number='DEMO-BR-'+String(data.lastLoan).padStart(4,'0')
     const changes=loanChanges(action,input,items,operationId,number)
