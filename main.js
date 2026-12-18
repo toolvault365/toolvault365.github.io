@@ -1,6 +1,10 @@
 import '@fontsource-variable/noto-sans-thai'
 import './style.css'
 import {watchAuth,login,logout,allowed} from './firebase.js'
+import {day} from './store.js'
+import {setSamples,sampleCount} from './samples.js'
+import {clearFilters,filterPanel} from './view.js'
+import {version} from './package.json'
 import {subscribe,save,actions} from './store.js'
 import {escape,button,tool,empty,signin,shell,dashboard,inventory,history,warningList,settings,quick} from './view.js'
 import {registration,transaction,refreshRegister,refreshReturn,detail} from './forms.js'
@@ -9,7 +13,7 @@ import jsQR from 'jsqr'
 
 const $=selector=>document.querySelector(selector)
 const root=$('#root'), panel=$('#panel')
-const state={user:null,online:false,items:[],events:[],page:'home',group:'',term:'',dark:false}
+const state={user:null,online:false,items:[],events:[],page:'home',...clearFilters,batch:'',dark:false}
 try { state.dark=localStorage.getItem('tv365-theme')==='dark' } catch {}
 const pages = {
   home:dashboard, inventory, settings,
@@ -31,13 +35,34 @@ function notify(message) {
   toast.classList.add('show')
   noticeTimer=setTimeout(()=>toast.classList.remove('show'),4000)
 }
+function positionGroups(offset=0) {
+  const list=$('.groups')
+  if(!list) return
+  const update=()=>{
+    list.parentElement.classList.toggle('can-prev',list.scrollLeft>2)
+    list.parentElement.classList.toggle('can-next',list.scrollLeft+list.clientWidth<list.scrollWidth-2)
+  }
+  list.onscroll=update
+  list.scrollLeft=offset
+  const chosen=list.querySelector('.active')
+  if(chosen && state.group) {
+    const relative=chosen.getBoundingClientRect().left-list.getBoundingClientRect().left
+    const margin=26
+    if(relative<margin) list.scrollLeft+=relative-margin
+    else if(relative+chosen.offsetWidth>list.clientWidth-margin) list.scrollLeft+=relative+chosen.offsetWidth-list.clientWidth+margin
+  }
+  update()
+}
+window.addEventListener('resize',()=>$('.groups')?.onscroll?.())
 function render() {
   if(!state.user) return
+  const offset=$('.groups')?.scrollLeft || 0
   const searching=document.activeElement?.id==='search'
   const caret=searching?$('#search').selectionStart:0
   root.innerHTML=shell(state)
   $('#content').innerHTML=state.online ? pages[state.page](state) :
     empty('กำลังรอการเชื่อมต่อ','เชื่อมต่ออินเทอร์เน็ตเพื่อโหลดข้อมูลล่าสุด','WifiOff',button('retry','ลองอีกครั้ง','RefreshCw','link'))
+  positionGroups(offset)
   if(searching) {
     $('#search').focus({preventScroll:true})
     $('#search').setSelectionRange(caret,caret)
@@ -82,7 +107,7 @@ setInterval(()=>{if(!document.hidden && state.user && state.online) render()},60
 function reset() {
   stop()
   close()
-  Object.assign(state,{user:null,items:[],events:[],page:'home',online:false,term:'',group:''})
+  Object.assign(state,{user:null,items:[],events:[],page:'home',online:false,...clearFilters,batch:''})
   $('#toast').classList.remove('show')
   root.innerHTML=signin(permissionMessage)
 }
@@ -138,12 +163,16 @@ function modal(title,content) {
   if(!panel.open) panel.showModal()
   panel.scrollTop=0
   const form=panel.querySelector('form[data-action]')
-  if(form) form.dataset.operation=crypto.randomUUID()
+  if(form) {
+    form.dataset.operation=crypto.randomUUID()
+    form.dataset.batch=state.batch
+  }
 }
 panel.oncancel=e=>{e.preventDefault();if(!busy) close()}
 function go(page) {
   close()
-  Object.assign(state,{page,term:'',group:''})
+  Object.assign(state,{page,...clearFilters})
+  if($('.groups')) $('.groups').scrollLeft=0
   render()
   window.scrollTo(0,0)
 }
@@ -197,6 +226,13 @@ function label(id) {
   QRCode.toCanvas($('.label canvas'),'https://toolvault365.github.io/#item/'+id,{width:300,margin:3})
 }
 
+function sampleDialog(removing) {
+  const title=removing?'ล้างข้อมูลตัวอย่างทั้งหมด':'เพิ่มข้อมูลตัวอย่าง'
+  const explanation=removing ?
+    'ล้างทะเบียน DEMO ทั้ง '+sampleCount+' รายการ พร้อมประวัติยืม–คืนและสต็อกตัวอย่างในทุกอุปกรณ์ ข้อมูลจริงจะยังอยู่ครบ' :
+    'เพิ่มทะเบียนตัวอย่าง '+sampleCount+' รายการในคลัง พร้อมรายการยืมและแจ้งเตือน ตัวอย่างใช้รหัส DEMO และรวมอยู่ในยอดหน้าแรกจนกว่าจะล้าง'
+  modal(title,'<p>'+explanation+'</p><form data-action="'+(removing?'purge':'seed')+'"><div role="alert" class="form-error"></div><div class="commands">'+button('close','ยกเลิก','','secondary')+'<button type="submit" class="submit '+(removing?'remove':'primary')+'">'+(removing?'ยืนยันล้าง':'ยืนยันเพิ่ม')+'</button></div></form>')
+}
 document.addEventListener('click',e=>{
   const target=e.target.closest('button[data-act]')
   if(!target || busy) return
@@ -213,13 +249,20 @@ document.addEventListener('click',e=>{
   }
   if(!state.online) return notify('กำลังรอการเชื่อมต่อ')
   if(Object.hasOwn(pages,act)) return go(act)
+  if(act==='filters') return modal('ตัวกรองคลัง',filterPanel(state))
+  if(act==='clear') return go('inventory')
+  if(act==='next'||act==='prev') {
+    const groups=$('.groups')
+    return groups.scrollBy({left:(act==='next'?1:-1)*Math.max(110,groups.clientWidth-64),behavior:'smooth'})
+  }
+  if(act==='seed'||act==='purge') return sampleDialog(act==='purge')
   if(act==='group') {state.page='inventory';state.group=id;render();window.scrollTo(0,0);return}
   if(act==='detail') return findCode(id)
   if(act==='camera') return scan()
   if(act==='scan') return scanner()
   if(act==='label') return label(id)
   if(act==='print-now') return window.print()
-  if(act==='help') return modal('คู่มือการใช้งาน','<h3>เริ่มใช้งาน</h3><p>กดเพิ่มรายการ เลือกกลุ่มและตรวจรหัสย่อ เครื่องมือจะได้รับรหัสรายชิ้น ส่วนอะไหล่และวัสดุจะมียอดคงเหลือ</p><h3>ทำรายการ</h3><p>เลือกยืมหรือรับคืนจากหน้าแรก ติ๊กเครื่องมือที่ส่งมอบจริง รับเข้าและเบิกออกใช้หน่วยเดียวกับทะเบียน</p><h3>รุ่น 0.1.0</h3><p>รองรับฉลาก QR สำหรับพิมพ์ผ่านเบราว์เซอร์และประวัติ 50 รายการล่าสุด ต้องออนไลน์เพื่อบันทึก</p>')
+  if(act==='help') return modal('คู่มือการใช้งาน','<h3>เริ่มใช้งาน</h3><p>กดเพิ่มรายการ เลือกกลุ่มและตรวจรหัสย่อ เครื่องมือจะได้รับรหัสรายชิ้น ส่วนอะไหล่และวัสดุจะมียอดคงเหลือ</p><h3>ทำรายการ</h3><p>เลือกยืมหรือรับคืนจากหน้าแรก ติ๊กเครื่องมือที่ส่งมอบจริง รับเข้าและเบิกออกใช้หน่วยเดียวกับทะเบียน</p><h3>รุ่น '+version+'</h3><p>เลื่อนแถบกลุ่มในคลัง หรือกดตัวกรองเพื่อเลือกหลายเงื่อนไข ล้างตัวกรองจะล้างคำค้นด้วย</p><p>เมนูพิเศษในตั้งค่าใช้เพิ่มและล้างชุดตัวอย่าง DEMO ได้ แยกใบยืมตัวอย่างกับของจริง รายการที่เพิ่มเองเป็นข้อมูลจริงเสมอ</p><h3>รุ่น 0.1.0</h3><p>รองรับฉลาก QR สำหรับพิมพ์ผ่านเบราว์เซอร์และประวัติ 50 รายการล่าสุด ต้องออนไลน์เพื่อบันทึก</p>')
   if(act==='event') {
     const rec=state.events.find(i=>i.id===id)
     return modal(actions[rec.action],'<p>'+escape(rec.description)+'</p><p>'+escape(rec.note)+'</p>'+rec.codes.map(c=>button('detail',escape(c),'Package','row',c)).join(''))
@@ -242,7 +285,9 @@ document.addEventListener('input',e=>{
   if(el.id==='search' && state.online) {
     state.page='inventory'
     state.term=el.value
+    const offset=$('.groups')?.scrollLeft || 0
     $('#content').innerHTML=inventory(state)
+    positionGroups(offset)
     for(const link of document.querySelectorAll('nav button')) {
       link.classList.toggle('active',link.dataset.act==='inventory')
     }
@@ -258,7 +303,14 @@ panel.addEventListener('submit',async e=>{
   if(busy || !state.online) return
   const data=new FormData(form)
   if(form.id==='lookup') return findCode(data.get('code'))
+  if(form.id==='filter-form') {
+    Object.assign(state,Object.fromEntries(data))
+    close()
+    render()
+    return
+  }
   const input=Object.fromEntries([...data.entries()].map(([k,v])=>[k,v.trim()]))
+  input.batch=form.dataset.batch
   input.codes=data.getAll('codes')
   const {action,operation}=form.dataset
   if(action==='print') return label(input.codes[0])
@@ -270,6 +322,15 @@ panel.addEventListener('submit',async e=>{
   const original=submit.innerHTML
   submit.textContent='กำลังยืนยันกับฐานข้อมูล…'
   try {
+    if(action==='seed'||action==='purge') {
+      if(action==='purge' && !input.batch) throw new Error('ไม่มีข้อมูลตัวอย่าง')
+      await setSamples(action==='purge'?input.batch:'',day)
+      if(form.isConnected) {
+        go(action==='seed'?'home':'settings')
+        notify(action==='seed'?'เพิ่มข้อมูลตัวอย่างแล้ว':'ล้างข้อมูลตัวอย่างแล้ว')
+      }
+      return
+    }
     const result=await save(action,input,state.user,operation)
     if(form.isConnected) {
       close()

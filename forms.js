@@ -1,4 +1,5 @@
 import {groups,actions,isStock,available,day,value} from './store.js'
+import {isSampleCode} from './samples.js'
 import {escape,icon,button,empty,groupTile,status,baht,number,date} from './view.js'
 
 function options(entries,selected) {
@@ -32,6 +33,7 @@ export function registration(group) {
     field('แจ้งเตือนเมื่อเหลือไม่เกิน','minimum',amount+' value="0"')+'</fieldset>'+price,'บันทึกทะเบียน')
 }
 export function refreshRegister(form,items,changed) {
+  items=items.filter(i=>!isSampleCode(i.id))
   const f=form.elements
   const group=f.group.value
   if(changed==='group') {
@@ -60,7 +62,7 @@ export function transaction(action,items,selected) {
   if(action==='print') return items.length ? form('print',pick(items,selected),'เปิดฉลาก') : noItems()
   if(action==='borrow') {
     if(!tools.length) return noItems()
-    const names=[...new Set(items.map(i=>i.borrower).filter(Boolean))]
+    const names=[...new Set(items.filter(i=>!isSampleCode(i.id)).map(i=>i.borrower).filter(Boolean))]
     return form(action,field('ชื่อผู้ยืม','borrower','required list="names"')+'<datalist id="names">'+options(names.map(n=>[n,n]))+'</datalist>'+
       field('กำหนดคืน','due','type="date" required min="'+day()+'"')+
       '<b>เลือกเครื่องมือ</b><div class="choices">'+choices(tools)+'</div>'+note,'ยืนยันการยืม')
