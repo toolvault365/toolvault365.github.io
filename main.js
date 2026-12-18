@@ -1,13 +1,14 @@
 import '@fontsource-variable/noto-sans-thai'
 import './style.css'
 import {watchAuth,login,logout,allowed} from './firebase.js'
-import {day} from './store.js'
+import {day,readPhotos} from './store.js'
+import {photoEditor} from './photos.js'
 import {setSamples,sampleCount} from './samples.js'
 import {clearFilters,filterPanel} from './view.js'
 import {version} from './package.json'
 import {subscribe,save,actions} from './store.js'
 import {escape,button,tool,empty,signin,shell,dashboard,inventory,history,warningList,settings,quick} from './view.js'
-import {registration,transaction,refreshRegister,refreshReturn,detail} from './forms.js'
+import {registration,transaction,refreshRegister,refreshReturn,detail,editImages} from './forms.js'
 import QRCode from 'qrcode'
 import jsQR from 'jsqr'
 
@@ -23,6 +24,7 @@ const pages = {
 let stop=()=>{},authSequence=0,noticeTimer,camera,requestNumber=0,busy=false
 let requestedCode=location.hash.startsWith('#item/')?location.hash.slice(6):''
 let permissionMessage=''
+let editor=null
 
 function theme() {
   document.documentElement.dataset.theme=state.dark?'dark':'light'
@@ -35,34 +37,13 @@ function notify(message) {
   toast.classList.add('show')
   noticeTimer=setTimeout(()=>toast.classList.remove('show'),4000)
 }
-function positionGroups(offset=0) {
-  const list=$('.groups')
-  if(!list) return
-  const update=()=>{
-    list.parentElement.classList.toggle('can-prev',list.scrollLeft>2)
-    list.parentElement.classList.toggle('can-next',list.scrollLeft+list.clientWidth<list.scrollWidth-2)
-  }
-  list.onscroll=update
-  list.scrollLeft=offset
-  const chosen=list.querySelector('.active')
-  if(chosen && state.group) {
-    const relative=chosen.getBoundingClientRect().left-list.getBoundingClientRect().left
-    const margin=26
-    if(relative<margin) list.scrollLeft+=relative-margin
-    else if(relative+chosen.offsetWidth>list.clientWidth-margin) list.scrollLeft+=relative+chosen.offsetWidth-list.clientWidth+margin
-  }
-  update()
-}
-window.addEventListener('resize',()=>$('.groups')?.onscroll?.())
 function render() {
   if(!state.user) return
-  const offset=$('.groups')?.scrollLeft || 0
   const searching=document.activeElement?.id==='search'
   const caret=searching?$('#search').selectionStart:0
   root.innerHTML=shell(state)
   $('#content').innerHTML=state.online ? pages[state.page](state) :
     empty('กำลังรอการเชื่อมต่อ','เชื่อมต่ออินเทอร์เน็ตเพื่อโหลดข้อมูลล่าสุด','WifiOff',button('retry','ลองอีกครั้ง','RefreshCw','link'))
-  positionGroups(offset)
   if(searching) {
     $('#search').focus({preventScroll:true})
     $('#search').setSelectionRange(caret,caret)
@@ -148,6 +129,8 @@ async function enter() {
   }
 }
 function stopVideo() {
+  editor?.destroy()
+  editor=null
   requestNumber++
   camera?.getTracks().forEach(t=>t.stop())
   camera=null
@@ -172,7 +155,6 @@ panel.oncancel=e=>{e.preventDefault();if(!busy) close()}
 function go(page) {
   close()
   Object.assign(state,{page,...clearFilters})
-  if($('.groups')) $('.groups').scrollLeft=0
   render()
   window.scrollTo(0,0)
 }
@@ -181,6 +163,31 @@ function findCode(raw) {
   const found=state.items.find(i=>i.id===code)
   if(!found) return notify('ไม่พบรหัสนี้ในคลัง')
   modal('ข้อมูลทะเบียน',detail(found))
+  const img=panel.querySelector('.item-thumb')
+  if(img) {
+    const btn=document.createElement('button')
+    btn.type='button'
+    btn.setAttribute('aria-label','เปิดรูปภาพ')
+    img.replaceWith(btn)
+    btn.append(img)
+    btn.onclick=()=>manageImages(found)
+  }
+}
+async function manageImages(item) {
+  if(!item) return
+  modal('รูปภาพ','<p class="photo-load">กำลังเปิดรูป…</p>')
+  const loading=panel.querySelector('.photo-load')
+  try {
+    const images=await readPhotos(item)
+    if(!loading.isConnected) return
+    modal('รูปภาพ',editImages(item))
+    const form=panel.querySelector('form')
+    form.dataset.item=item.id
+    form.dataset.revision=item.photoRevision || ''
+    editor=photoEditor(form,images)
+  } catch {
+    if(loading.isConnected) loading.textContent='โหลดรูปไม่ได้ กรุณาตรวจสอบการเชื่อมต่อแล้วเปิดทะเบียนอีกครั้ง'
+  }
 }
 function scanner() {
   modal('สแกน QR',`<video muted playsinline hidden></video>
@@ -251,24 +258,22 @@ document.addEventListener('click',e=>{
   if(Object.hasOwn(pages,act)) return go(act)
   if(act==='filters') return modal('ตัวกรองคลัง',filterPanel(state))
   if(act==='clear') return go('inventory')
-  if(act==='next'||act==='prev') {
-    const groups=$('.groups')
-    return groups.scrollBy({left:(act==='next'?1:-1)*Math.max(110,groups.clientWidth-64),behavior:'smooth'})
-  }
   if(act==='seed'||act==='purge') return sampleDialog(act==='purge')
   if(act==='group') {state.page='inventory';state.group=id;render();window.scrollTo(0,0);return}
   if(act==='detail') return findCode(id)
+  if(act==='photos') return manageImages(state.items.find(i=>i.id===id))
   if(act==='camera') return scan()
   if(act==='scan') return scanner()
   if(act==='label') return label(id)
   if(act==='print-now') return window.print()
-  if(act==='help') return modal('คู่มือการใช้งาน','<h3>เริ่มใช้งาน</h3><p>กดเพิ่มรายการ เลือกกลุ่มและตรวจรหัสย่อ เครื่องมือจะได้รับรหัสรายชิ้น ส่วนอะไหล่และวัสดุจะมียอดคงเหลือ</p><h3>ทำรายการ</h3><p>เลือกยืมหรือรับคืนจากหน้าแรก ติ๊กเครื่องมือที่ส่งมอบจริง รับเข้าและเบิกออกใช้หน่วยเดียวกับทะเบียน</p><h3>รุ่น '+version+'</h3><p>เลื่อนแถบกลุ่มในคลัง หรือกดตัวกรองเพื่อเลือกหลายเงื่อนไข ล้างตัวกรองจะล้างคำค้นด้วย</p><p>เมนูพิเศษในตั้งค่าใช้เพิ่มและล้างชุดตัวอย่าง DEMO ได้ แยกใบยืมตัวอย่างกับของจริง รายการที่เพิ่มเองเป็นข้อมูลจริงเสมอ</p><h3>รุ่น 0.1.0</h3><p>รองรับฉลาก QR สำหรับพิมพ์ผ่านเบราว์เซอร์และประวัติ 50 รายการล่าสุด ต้องออนไลน์เพื่อบันทึก</p>')
+  if(act==='help') return modal('คู่มือการใช้งาน','<h3>เริ่มใช้งาน</h3><p>กดเพิ่มรายการ เลือกกลุ่มและตรวจรหัสย่อ เครื่องมือจะได้รับรหัสรายชิ้น ส่วนอะไหล่และวัสดุจะมียอดคงเหลือ</p><h3>ทำรายการ</h3><p>เลือกยืมหรือรับคืนจากหน้าแรก ติ๊กเครื่องมือที่ส่งมอบจริง รับเข้าและเบิกออกใช้หน่วยเดียวกับทะเบียน</p><h3>รุ่น '+version+'</h3><p>เพิ่มรูปได้สูงสุด 5 รูป ถ่ายด้วยกล้องหรือเลือกรูปจากเครื่อง แตะภาพเพื่อขยาย ตั้งเป็นรูปหลัก หรือนำออก ระบบย่อรูปให้ก่อนบันทึก แตะรูปในหน้าทะเบียนเพื่อจัดการรูปภายหลัง</p><h3>รุ่น 0.2.0</h3><p>เลือกกลุ่มในคลัง หรือกดตัวกรองเพื่อเลือกหลายเงื่อนไข ล้างตัวกรองจะล้างคำค้นด้วย</p><p>เมนูพิเศษในตั้งค่าใช้เพิ่มและล้างชุดตัวอย่าง DEMO ได้ แยกใบยืมตัวอย่างกับของจริง รายการที่เพิ่มเองเป็นข้อมูลจริงเสมอ</p><h3>รุ่น 0.1.0</h3><p>รองรับฉลาก QR สำหรับพิมพ์ผ่านเบราว์เซอร์และประวัติ 50 รายการล่าสุด ต้องออนไลน์เพื่อบันทึก</p>')
   if(act==='event') {
     const rec=state.events.find(i=>i.id===id)
     return modal(actions[rec.action],'<p>'+escape(rec.description)+'</p><p>'+escape(rec.note)+'</p>'+rec.codes.map(c=>button('detail',escape(c),'Package','row',c)).join(''))
   }
   if(act==='add') {
     modal('เพิ่มรายการ',registration(state.group||'TL'))
+    editor=photoEditor(panel.querySelector('form'))
     return refreshRegister(panel.querySelector('form'),state.items,'group')
   }
   if(quick[act]) {
@@ -285,9 +290,7 @@ document.addEventListener('input',e=>{
   if(el.id==='search' && state.online) {
     state.page='inventory'
     state.term=el.value
-    const offset=$('.groups')?.scrollLeft || 0
     $('#content').innerHTML=inventory(state)
-    positionGroups(offset)
     for(const link of document.querySelectorAll('nav button')) {
       link.classList.toggle('active',link.dataset.act==='inventory')
     }
@@ -330,6 +333,12 @@ panel.addEventListener('submit',async e=>{
         notify(action==='seed'?'เพิ่มข้อมูลตัวอย่างแล้ว':'ล้างข้อมูลตัวอย่างแล้ว')
       }
       return
+    }
+    if(action==='add'||action==='photos') {
+      input.photos=await editor.read()
+      input.itemId=form.dataset.item
+      input.revision=form.dataset.revision
+      if(!form.isConnected || !state.online) return
     }
     const result=await save(action,input,state.user,operation)
     if(form.isConnected) {

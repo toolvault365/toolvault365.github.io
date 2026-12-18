@@ -1,4 +1,4 @@
-import {collection, doc, onSnapshot, runTransaction, serverTimestamp, query, orderBy, limit} from 'firebase/firestore'
+import {Bytes, getDocFromServer,collection, doc, onSnapshot, runTransaction, serverTimestamp, query, orderBy, limit} from 'firebase/firestore'
 import {db} from './firebase.js'
 import {samplesRef,saveSample,isSampleCode} from './samples.js'
 
@@ -14,7 +14,7 @@ export const available = item => !isStock(item) && !item.loanId
 export const day = (date=new Date()) => new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Bangkok'}).format(date)
 export const overdue = item => item.loanId && item.due < day()
 export const value = item => isStock(item) ? item.totalSatang : item.costSatang
-export const actions = {add:'ลงทะเบียน',borrow:'ยืม',back:'คืน',receive:'รับเข้า',issue:'เบิกออก'}
+export const actions = {add:'ลงทะเบียน',photos:'แก้ไขรูปภาพ',borrow:'ยืม',back:'คืน',receive:'รับเข้า',issue:'เบิกออก'}
 export const roundQty = n => Math.round(n * 1000) / 1000
 const reference = (name,id) => doc(db,name,id)
 const ensure = (valid,message) => { if(!valid) throw new Error(message) }
@@ -58,7 +58,36 @@ function quantity(n) {
   return amount
 }
 
-async function register(tx,input) {
+export async function readPhotos(item) {
+  if(!item.photoCount) return []
+  const docSnap=await getDocFromServer(reference('photos',item.id))
+  const data=docSnap.data()
+  ensure(data?.revision===item.photoRevision && data?.images?.length===item.photoCount,'รูปมีการเปลี่ยนแปลง กรุณาเปิดทะเบียนใหม่')
+  return data.images.map(bytes=>bytes.toBase64())
+}
+
+function writePhotos(tx,id,photos,revision) {
+  const {images,thumb}=photos
+  ensure(images.length<=5 && images.every(image=>image.length<=204800),'เกินขนาดรูปที่รองรับ')
+  const ref=reference('photos',id)
+  if(images.length) {
+    tx.set(ref,{revision,images:images.map(image=>Bytes.fromBase64String(image))})
+  } else {
+    tx.delete(ref)
+  }
+  return {photoCount:images.length,photoRevision:revision,thumbnail:thumb?Bytes.fromBase64String(thumb):null}
+}
+
+async function editPhotos(tx,input,revision) {
+  const ref=reference('items',input.itemId)
+  const item=(await tx.get(ref)).data()
+  ensure(item && !isSampleCode(ref.id),'ไม่พบทะเบียนจริง')
+  ensure((item.photoRevision || '')===input.revision,'รูปมีการเปลี่ยนแปลง กรุณาเปิดทะเบียนใหม่')
+  tx.update(ref,writePhotos(tx,ref.id,input.photos,revision))
+  return {codes:[ref.id],description:item.name}
+}
+
+async function register(tx,input,revision) {
   const {group, name, brand, model, location, typeName} = input
   const prefix = input.prefix.toUpperCase()
   ensure(groups[group] && name && typeName && /^[A-Z0-9]{2,6}$/.test(prefix),'ตรวจสอบชื่อ ประเภท และรหัสย่อ')
@@ -80,6 +109,7 @@ async function register(tx,input) {
   } else {
     Object.assign(item,{mode:'single',costSatang:cost,unit:'ชิ้น'})
   }
+  if(input.photos?.images.length) Object.assign(item,writePhotos(tx,id,input.photos,revision))
   tx.set(counter,{typeName,last:next})
   tx.set(ref,item)
   return {codes:[id],description:name,amount:value(item),delta:stock?item.quantity:1}
@@ -151,7 +181,8 @@ export async function save(action,input,user,operationId) {
     const previous = await tx.get(event)
     if(previous.exists()) return previous.data()
     let result
-    if(action==='add') result = await register(tx,input)
+    if(action==='add') result = await register(tx,input,operationId)
+    else if(action==='photos') result = await editPhotos(tx,input,operationId)
     else {
       const items = await loadItems(tx,input.codes)
       if(action==='borrow' || action==='back') result = await loan(tx,action,input,items,operationId)

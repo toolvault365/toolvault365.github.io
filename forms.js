@@ -1,5 +1,6 @@
 import {groups,actions,isStock,available,day,value} from './store.js'
 import {isSampleCode} from './samples.js'
+import {photoFields} from './photos.js'
 import {escape,icon,button,empty,groupTile,status,baht,number,date} from './view.js'
 
 function options(entries,selected) {
@@ -22,6 +23,7 @@ function choices(items) {
 const pick = (list,selected)=>select('รายการ','codes',list.map(i=>[i.id,i.id+' · '+i.name+(isStock(i)?' ('+number(i.quantity)+' '+i.unit+')':'')]),selected)
 export function registration(group) {
   return form('add',
+    photoFields+
     select('กลุ่ม','group',Object.entries(groups).map(([key,[name]])=>[key,name]),group)+
     field('ชื่อรายการ','name','required placeholder="เช่น สว่านไร้สาย"')+
     pair(field('ประเภท','typeName','required list="type-options"'),field('รหัสย่อประเภท','prefix','required pattern="[a-zA-Z0-9]{2,6}" title="ตัวอักษรภาษาอังกฤษหรือตัวเลข 2–6 ตัว"'))+
@@ -80,6 +82,9 @@ export function transaction(action,items,selected) {
 export function refreshReturn(form,items) {
   form.querySelector('.choices').innerHTML=choices(items.filter(i=>i.loanId===form.elements.loanId.value))
 }
+export function editImages(item) {
+  return form('photos','<strong>'+escape(item.name)+'</strong>'+photoFields,'บันทึกรูปภาพ')
+}
 export function detail(i) {
   const line=(label,v)=>v?'<div><dt>'+label+'</dt><dd>'+escape(v)+'</dd></div>':''
   const act=(key,label,sym,cls='secondary')=>button(key,label,sym,cls,i.id)
@@ -87,6 +92,7 @@ export function detail(i) {
     act('receive','รับเข้า','PackagePlus','primary')+(i.quantity?act('issue','เบิกออก','PackageMinus'):'') :
     i.group!=='TL'?'':available(i)?act('borrow','ยืม','ArrowUpRight','primary'):act('back','คืน','ArrowDownLeft','primary')
   return `<div class="row detail">${groupTile(i)}<div class="grow"><b>${escape(i.name)}</b><small>${escape(i.id)}</small></div>${status(i)}</div>
+    ${isSampleCode(i.id)?'':act('photos',i.photoCount?'ดูและจัดการรูปภาพ ('+i.photoCount+'/5)':'เพิ่มรูปภาพ','ImagePlus','secondary wide manage-photos')}
     <dl>${line('ประเภท',i.typeName)}${line('ยี่ห้อ / รุ่น',[i.brand,i.model].filter(Boolean).join(' '))}${line('ที่จัดเก็บ',i.location)}
     ${line('มูลค่า',baht(value(i)))}${isStock(i)?line('ต้นทุนเฉลี่ย',i.quantity?baht(value(i)/i.quantity):'—')+line('จุดสั่งซื้อ',number(i.minimum)+' '+i.unit):''}
     ${line('ใบยืม',i.number)}${line('ผู้ยืม',i.borrower)}${i.due?line('กำหนดคืน',date(i.due)):''}</dl>

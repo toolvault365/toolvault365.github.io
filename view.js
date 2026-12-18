@@ -6,7 +6,8 @@ import {SlidersHorizontal, ChevronLeft, FlaskConical, Trash2, LayoutDashboard, P
 import {actions,groups,day,available,isStock,isLow,overdue,value} from './store.js'
 import {version} from './package.json'
 import {isSampleCode,sampleCount} from './samples.js'
-const displayName = user=>user.displayName?.trim() || user.providerData?.find(p=>p.displayName)?.displayName || user.email.split('@')[0]
+const displayName = user=> (user.displayName?.trim() || user.providerData?.find(p=>p.displayName)?.displayName?.trim() || user.email.split('@')[0]).split(/\s+/)[0]
+const credit = '<p class="foot">Develop by Rerk Yanil</p>'
 
 const icons = {SlidersHorizontal,ChevronLeft,FlaskConical,Trash2,LayoutDashboard,Package,History,Settings,ScanLine,Bell,Moon,Sun,Plus,Search,
   X,ArrowUpRight,ArrowDownLeft,PackagePlus,PackageMinus,QrCode,Check,ArrowRight,ChevronRight,
@@ -20,7 +21,7 @@ export function icon(name,size=20) {
 export const number = n=>n.toLocaleString('th-TH',{maximumFractionDigits:3})
 export const baht = satang=>'฿'+(satang/100).toLocaleString('th-TH',{minimumFractionDigits:2,maximumFractionDigits:2})
 export const date = d=>new Date(d).toLocaleDateString('th-TH-u-ca-gregory',{day:'numeric',month:'short',year:'numeric',timeZone:'Asia/Bangkok'})
-export const brand = '<span class="brand"><img src="./icon.svg" width="37" height="37" alt="">ToolVault<b>365</b></span>'
+export const brand = '<span class="brand"><img src="./icon.svg" width="37" height="37" alt=""><span class="wordmark">ToolVault<b>365</b><small>v'+version+'</small></span></span>'
 export const nav = {home:['หน้าแรก','LayoutDashboard'],inventory:['คลัง','Package'],scan:['สแกน','ScanLine'],history:['ประวัติ','History'],settings:['ตั้งค่า','Settings']}
 export const quick = {borrow:['ยืมเครื่องมือ','ArrowUpRight','blue'],back:['รับคืน','ArrowDownLeft','green'],receive:['รับเข้า','PackagePlus','purple'],issue:['เบิกออก','PackageMinus','orange'],scan:['สแกน QR','ScanLine','blue'],print:['พิมพ์ QR','Printer','slate']}
 export const button = (act,label,symbol,cls='',id='')=>'<button type="button" data-act="'+act+'" data-id="'+escape(id)+'" class="'+cls+'">'+(symbol?icon(symbol):'')+label+'</button>'
@@ -30,11 +31,11 @@ const google = '<svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="tru
 export function signin(message='') {
   return `<main class="gate"><div class="entry">
     <div class="illustration blueprint">${brand}<img src="./toolbox.svg" alt="" class="case"><strong>ทะเบียนเครื่องมือช่างและอะไหล่</strong></div>
-    <section><span class="brand mobile-logo"><img src="./icon.svg" width="38" alt="">ToolVault<b>365</b></span>
+    <section>
     <h1>เข้าสู่ระบบ</h1><p>ใช้บัญชี Google ที่ได้รับสิทธิ์เพื่อเปิดคลังของคุณ</p>
     <button data-act="login" class="google">${google}เข้าสู่ระบบด้วย Google</button>
     <div role="alert" class="error">${escape(message)}</div>
-    <small>${icon('ShieldCheck',17)} สำหรับผู้ใช้งานที่ได้รับอนุญาต · v${version}</small></section>
+    <small>${icon('ShieldCheck',17)} สำหรับผู้ใช้งานที่ได้รับอนุญาต</small>${credit}</section>
     </div></main>`
 }
 export function alerts(items) {
@@ -50,16 +51,16 @@ export function shell(state) {
   const warning = alerts(items).length
   const name = displayName(user)
   return `<aside>${brand}<nav>${links}</nav>
-    <div class="account"><span>${escape(name.slice(0,1).toUpperCase())}</span><div><b>${escape(name)}</b><small>ผู้ดูแลระบบ</small></div>${tool('logout','ออกจากระบบ','LogOut')}</div></aside>
+    <div class="account">${button('logout','ออกจากระบบ','LogOut')}</div></aside>
     <div class="workspace"><header><div class="bar">
       <div class="mobile-logo">${brand}</div>
       <label class="search">${icon('Search')}<input type="search" id="search" value="${escape(state.term)}" aria-label="ค้นหาทะเบียน" placeholder="ค้นหาชื่อ รหัส ยี่ห้อ หรือรุ่น"></label>
-      <div class="controls"><span class="status ${online?'':'down'}">${online?'ออนไลน์':'กำลังเชื่อมต่อ'}</span>
+      <div class="controls"><button type="button" data-act="settings" class="top-name" title="${escape(name)}"><span class="status ${online?'':'down'}" aria-label="${online?'ออนไลน์':'กำลังเชื่อมต่อ'}"></span><span>${escape(name)}</span></button>
       ${tool('theme',dark?'ใช้โหมดสว่าง':'ใช้โหมดมืด',dark?'Sun':'Moon')}
       <div class="bell">${tool('alerts','การแจ้งเตือน','Bell')}${warning?'<em>'+warning+'</em>':''}</div>
       ${button('add','เพิ่มรายการ','Plus','primary header-add')}</div>
     </div></header>
-    <main class="content" id="content"></main></div>
+    <main class="content" id="content"></main>${page==='home'?credit:''}</div>
     <nav class="mobile-nav">${links}</nav>`
 }
 
@@ -81,7 +82,7 @@ export function history(events) {
       <small class="time">${time ? (day(time)===day()?'วันนี้':date(time))+' '+time.toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Bangkok'}):''}</small></button>`
   }).join(''):empty('ยังไม่มีประวัติ','เมื่อเพิ่มของหรือทำรายการ ประวัติจะแสดงที่นี่','ClipboardList')
 }
-export function dashboard({items,events,user,batch}) {
+export function dashboard({items,events,batch}) {
   const total = items.reduce((s,i)=>s+value(i),0)
   const cards=Object.entries(groups).map(([key,[label,symbol]],idx)=>{
     const list=items.filter(i=>i.group===key)
@@ -90,8 +91,7 @@ export function dashboard({items,events,user,batch}) {
     return `<button data-act="group" data-id="${key}" class="card category"><span class="tile ${['blue','purple','orange','green'][idx]}">${icon(symbol,24)}</span>
       <b>${label}</b><span class="chev">${icon('ChevronRight',17)}</span><strong>${number(list.length)} <small>${key==='TL'?'ชิ้น':'รายการ'}</small></strong><small>${metric}</small></button>`
   }).join('')
-  return `<div class="heading home-title"><h1>ภาพรวมคลัง <small>v${version}</small></h1><span>${icon('CalendarDays',17)} ${date(day())}</span></div>
-    <div class="user-line">${icon('UserRound',16)} <span>${escape(displayName(user))}</span></div>
+  return `<div class="heading home-title"><h1>ภาพรวมคลัง</h1><span>${icon('CalendarDays',17)} ${date(day())}</span></div>
     ${batch?button('settings','ยอดรวมมีข้อมูลตัวอย่าง '+sampleCount+' รายการ '+icon('ChevronRight',16),'FlaskConical','sample-banner'):''}
     <div class="overview">
       <section class="balance blueprint"><div><span>มูลค่ารวมในทะเบียน</span><strong class="${baht(total).length>12?'long':''}">${baht(total)}</strong>
@@ -103,6 +103,7 @@ export function dashboard({items,events,user,batch}) {
     <section class="card">${panelHeader('แจ้งเตือน','alerts','ดูทั้งหมด')}${warningList(items)}</section></div>`
 }
 export function groupTile(i) {
+  if(i.thumbnail?.toBase64) return '<img class="item-thumb" alt="" src="data:image/jpeg;base64,'+i.thumbnail.toBase64()+'">'
   const tone = {TL:'blue',SP:'purple',CS:'orange',AC:'green'}[i.group]
   return '<span class="tile '+tone+'">'+icon(groups[i.group][1],22)+'</span>'
 }
@@ -138,22 +139,20 @@ export function inventory({items,term,group,condition,brandFilter,place}) {
     [i.id,i.name,i.brand,i.model,i.typeName,i.location,i.borrower].join(' ').toLowerCase().includes(term.trim().toLowerCase()))
   const summary=[groups[group]?.[0],states[condition]?.[0],brandFilter,place,term.trim()].filter(Boolean)
   list.sort((a,b)=>a.id.localeCompare(b.id))
-  return `<div class="heading"><h1>คลัง <small>${number(list.length)} รายการ</small></h1>${button('add','เพิ่มรายการ','Plus','primary mobile-add')}</div>
+  return `<div class="heading"><h1>คลัง <small>${number(list.length)} รายการ</small></h1></div>
     <div class="filters">
       ${button('filters','ตัวกรอง','SlidersHorizontal','filter-open'+(summary.length?' enabled':''))}
-      <div class="rail">${tool('prev','เลื่อนกลุ่มไปทางซ้าย','ChevronLeft','rail-prev')}
-      <div class="groups" aria-label="กลุ่มสิ่งของ">${filter}</div>
-      ${tool('next','เลื่อนกลุ่มไปทางขวา','ChevronRight','rail-next')}</div>
+      ${filter}
     </div>
     ${summary.length?'<div class="filter-info"><span>'+escape(summary.join(' · '))+'</span>'+button('clear','ล้างตัวกรอง','X','link')+'</div>':''}
     <section class="card">${list.length?list.map(i=>`
     <button class="row" data-act="detail" data-id="${escape(i.id)}">${groupTile(i)}<span class="grow">
     <b>${escape(i.name)}</b><small>${isSampleCode(i.id)?'<span class="sample-tag">ตัวอย่าง</span> ':''}${escape([i.id,i.brand,i.model,i.location].filter(Boolean).join(' · '))}</small></span>${status(i)}${icon('ChevronRight',16)}</button>`).join(''):
-    empty(term?'ไม่พบรายการ':'ยังไม่มีทะเบียนในกลุ่มนี้',term?'ลองค้นหาด้วยชื่อหรือรหัสอื่น':'เริ่มบันทึกเครื่องมือหรืออะไหล่ชิ้นแรก','Package',button('add','เพิ่มรายการ','Plus','link'))}</section>`
+    empty(term?'ไม่พบรายการ':'ยังไม่มีทะเบียนในกลุ่มนี้',term?'ลองค้นหาด้วยชื่อหรือรหัสอื่น':'กด + ด้านขวาบนเพื่อเพิ่มรายการ','Package')}</section>`
 }
 export function settings({user,dark,batch}) {
   return `<div class="heading"><h1>ตั้งค่า</h1></div>
-    <section class="card settings"><div class="row">${icon('UserRound')}<span class="grow"><b>${escape(displayName(user))}</b><small>${escape(user.email)} · ผู้ดูแลระบบ</small></span></div>
+    <section class="card settings"><div class="row">${icon('UserRound')}<span class="grow"><b>${escape(displayName(user))}</b></span></div>
     ${button('theme','โหมดมืด <span class="tag">'+(dark?'เปิด':'ปิด')+'</span>','Moon','row')}
     ${button('help','คู่มือการใช้งาน','Info','row')}
     ${button('logout','ออกจากระบบ','LogOut','row danger')}</section>
@@ -161,5 +160,5 @@ export function settings({user,dark,batch}) {
       <p>${batch?'มีข้อมูลตัวอย่าง '+sampleCount+' รายการในคลัง':'ลองใช้ข้อมูล '+sampleCount+' รายการ ครบทั้ง 4 กลุ่ม'} รวมถึงการยืมและสต็อกใกล้หมด</p>
       <button data-act="seed" class="row" ${batch?'disabled':''}>${icon('Plus')} เพิ่มข้อมูลตัวอย่าง</button>
       <button data-act="purge" class="row danger" ${batch?'':'disabled'}>${icon('Trash2')} ล้างข้อมูลตัวอย่างทั้งหมด</button>
-    </section><p class="foot">ToolVault365 · v${version}</p>`
+    </section>${credit}`
 }
