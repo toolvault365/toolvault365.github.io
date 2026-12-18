@@ -1,0 +1,150 @@
+import {collection, doc, onSnapshot, runTransaction, serverTimestamp, query, orderBy, limit} from 'firebase/firestore'
+import {db} from './firebase.js'
+
+export const groups = {
+  TL: ['เครื่องมือช่าง','Drill','DR','สว่าน'],
+  SP: ['อะไหล่','Cog','BR','ลูกปืน'],
+  CS: ['วัสดุสิ้นเปลือง','Nut','SC','สกรู'],
+  AC: ['อุปกรณ์เสริม','BatteryCharging','BT','แบตเตอรี่']
+}
+export const isStock = item => item.mode === 'stock'
+export const isLow = item => isStock(item) && item.quantity <= item.minimum
+export const available = item => !isStock(item) && !item.loanId
+export const day = (date=new Date()) => new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Bangkok'}).format(date)
+export const overdue = item => item.loanId && item.due < day()
+export const value = item => isStock(item) ? item.totalSatang : item.costSatang
+export const actions = {add:'ลงทะเบียน',borrow:'ยืม',back:'คืน',receive:'รับเข้า',issue:'เบิกออก'}
+export const roundQty = n => Math.round(n * 1000) / 1000
+const reference = (name,id) => doc(db,name,id)
+const ensure = (valid,message) => { if(!valid) throw new Error(message) }
+
+export function subscribe(onData,onError) {
+  const streams = {
+    items: collection(db,'items'),
+    events: query(collection(db,'events'),orderBy('at','desc'),limit(50))
+  }
+  const fresh = new Set()
+  const data = {}
+  const cancel = Object.entries(streams).map(([name,source]) =>
+    onSnapshot(source,{includeMetadataChanges:true},snapshot => {
+      if(snapshot.metadata.hasPendingWrites) return
+      if(snapshot.metadata.fromCache) {
+        fresh.delete(name)
+      } else {
+        fresh.add(name)
+        data[name] = snapshot.docs.map(d=>({...d.data(),id:d.id}))
+      }
+      onData(fresh.size === 2 ? {...data} : null)
+    },onError)
+  )
+  return () => cancel.forEach(stop=>stop())
+}
+
+function money(n) {
+  const amount = Math.round(Number(n)*100)
+  ensure(Number.isSafeInteger(amount) && amount >= 0,'กรุณาตรวจสอบราคา')
+  return amount
+}
+
+function quantity(n) {
+  const amount = Number(n)
+  ensure(amount > 0 && amount <= 1e9 && roundQty(amount)===amount,'จำนวนต้องมากกว่าศูนย์และมีทศนิยมไม่เกิน 3 ตำแหน่ง')
+  return amount
+}
+
+async function register(tx,input) {
+  const {group, name, brand, model, location, typeName} = input
+  const prefix = input.prefix.toUpperCase()
+  ensure(groups[group] && name && typeName && /^[A-Z0-9]{2,6}$/.test(prefix),'ตรวจสอบชื่อ ประเภท และรหัสย่อ')
+  const counter = reference('counters',group+'-'+prefix)
+  const current = (await tx.get(counter)).data()
+  ensure(!current || current.typeName === typeName,'รหัสย่อนี้ใช้กับประเภท '+current?.typeName+' แล้ว')
+  const next = (current?.last || 0)+1
+  const id = counter.id+'-'+String(next).padStart(4,'0')
+  const ref = reference('items',id)
+  ensure(!(await tx.get(ref)).exists(),'รหัสนี้ถูกใช้แล้ว กรุณาตรวจสอบเลขลำดับ')
+  const stock = group==='SP' || group==='CS' || (group==='AC' && input.mode==='stock')
+  const item = {name, group, brand, model, location, typeName, prefix, createdAt:serverTimestamp()}
+  const cost = money(input.price)
+  if(stock) {
+    const count = Number(input.quantity)===0 ? 0 : quantity(input.quantity)
+    const totalSatang = Math.round(cost*count)
+    ensure(Number.isSafeInteger(totalSatang) && input.unit && Number(input.minimum)>=0,'ตรวจสอบจำนวน หน่วย และราคา')
+    Object.assign(item,{mode:'stock', unit:input.unit, quantity:count, totalSatang, minimum:Number(input.minimum)})
+  } else {
+    Object.assign(item,{mode:'single',costSatang:cost,unit:'ชิ้น'})
+  }
+  tx.set(counter,{typeName,last:next})
+  tx.set(ref,item)
+  return {codes:[id],description:name,amount:value(item),delta:stock?item.quantity:1}
+}
+
+async function loadItems(tx,codes) {
+  ensure(codes.length && codes.length<=50 && new Set(codes).size===codes.length,'เลือก 1–50 รายการโดยไม่ซ้ำกัน')
+  return Promise.all(codes.map(async code=>{
+    const snap = await tx.get(reference('items',code))
+    ensure(snap.exists(),'ไม่พบทะเบียน '+code)
+    return {...snap.data(),id:code,ref:snap.ref}
+  }))
+}
+
+async function loan(tx,action,input,items,eventId) {
+  const codes = items.map(i=>i.id)
+  ensure(items.every(i=>i.group==='TL' && !isStock(i)),'เลือกได้เฉพาะเครื่องมือ')
+  if(action==='borrow') {
+    ensure(items.every(available),'มีเครื่องมือถูกยืมแล้ว กรุณาตรวจสอบรายการ')
+    ensure(input.borrower && input.due>=day(),'กรอกชื่อผู้ยืมและเลือกกำหนดคืนตั้งแต่วันนี้')
+    const counter = reference('counters','BR-'+day().slice(0,4))
+    const last = (await tx.get(counter)).data()?.last || 0
+    const number = counter.id+'-'+String(last+1).padStart(4,'0')
+    const details = {borrower:input.borrower,due:input.due,number}
+    tx.set(counter,{last:last+1})
+    tx.set(reference('loans',eventId),{...details,at:serverTimestamp(),codes,open:codes})
+    for(const item of items) tx.update(item.ref,{...details,loanId:eventId})
+    return {codes,description:input.borrower+' · '+number}
+  }
+  ensure(items.every(i=>i.loanId && i.loanId===input.loanId),'สถานะใบยืมเปลี่ยนแล้ว กรุณาเลือกใหม่')
+  const ref = reference('loans',input.loanId)
+  const record = (await tx.get(ref)).data()
+  ensure(record && codes.every(c=>record.open.includes(c)),'กรุณาตรวจสอบรายการค้างคืน')
+  const open = record.open.filter(c=>!codes.includes(c))
+  tx.update(ref,{open,...(!open.length ? {closedAt:serverTimestamp()} : {})})
+  for(const item of items) tx.update(item.ref,{borrower:null,due:null,number:null,loanId:null})
+  return {codes,description:record.borrower+' · '+record.number,loanId:input.loanId}
+}
+
+function changeStock(tx,action,input,item) {
+  ensure(isStock(item),'รายการนี้ไม่ใช่สินค้านับจำนวน')
+  const count = quantity(input.quantity)
+  const receive = action==='receive'
+  ensure(receive || count<=item.quantity,'ยอดคงเหลือไม่เพียงพอ')
+  const delta = receive ? count : -count
+  const amount = receive ? Math.round(money(input.price)*count) :
+    count===item.quantity ? -item.totalSatang : -Math.round(item.totalSatang*(count/item.quantity))
+  const totalSatang = item.totalSatang + amount
+  const balance = roundQty(item.quantity+delta)
+  ensure(Number.isSafeInteger(totalSatang) && balance<=1e9,'มูลค่าหรือจำนวนสูงเกินขอบเขต')
+  tx.update(item.ref,{quantity:balance,totalSatang})
+  return {codes:[item.id],description:item.name+' · '+count+' '+item.unit,delta,amount,balance}
+}
+
+export async function save(action,input,user,operationId) {
+  const event = reference('events',operationId)
+  return runTransaction(db,async tx=>{
+    ensure(navigator.onLine,'ต้องเชื่อมต่ออินเทอร์เน็ตก่อนบันทึก')
+    const previous = await tx.get(event)
+    if(previous.exists()) return previous.data()
+    let result
+    if(action==='add') result = await register(tx,input)
+    else {
+      const items = await loadItems(tx,input.codes)
+      if(action==='borrow' || action==='back') result = await loan(tx,action,input,items,operationId)
+      else {
+        ensure(['receive','issue'].includes(action) && items.length===1,'ตรวจสอบประเภทรายการ')
+        result = changeStock(tx,action,input,items[0])
+      }
+    }
+    tx.set(event,{...result, action, by:user.uid, note:input.note || '', at:serverTimestamp()})
+    return result
+  })
+}

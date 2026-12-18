@@ -1,0 +1,125 @@
+import {LayoutDashboard, Package, History, Settings, ScanLine, Bell, Moon, Sun, Plus,
+  Search, X, ArrowUpRight, ArrowDownLeft, PackagePlus, PackageMinus, QrCode, Check,
+  ArrowRight, ChevronRight, LogOut, Drill, Cog, Nut, BatteryCharging, CheckCircle2,
+  TriangleAlert, Clock3, Warehouse, CalendarDays, WifiOff, ShieldCheck, Printer,
+  Camera, RotateCw, Boxes, ClipboardList, UserRound, ImagePlus, ArrowLeft, Info, RefreshCw} from 'lucide'
+import {actions,groups,day,available,isStock,isLow,overdue,value} from './store.js'
+
+const icons = {LayoutDashboard,Package,History,Settings,ScanLine,Bell,Moon,Sun,Plus,Search,
+  X,ArrowUpRight,ArrowDownLeft,PackagePlus,PackageMinus,QrCode,Check,ArrowRight,ChevronRight,
+  LogOut,Drill,Cog,Nut,BatteryCharging,CheckCircle2,TriangleAlert,Clock3,Warehouse,
+  CalendarDays,WifiOff,ShieldCheck,Printer,Camera,RotateCw,Boxes,ClipboardList,UserRound,ImagePlus,ArrowLeft,Info,RefreshCw}
+export const escape = s=>String(s??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;').replaceAll("'","&#39;")
+export function icon(name,size=20) {
+  const parts = icons[name].map(([tag,attrs])=>'<'+tag+' '+Object.entries(attrs).map(([k,v])=>k+'="'+v+'"').join(' ')+'/>').join('')
+  return '<svg width="'+size+'" height="'+size+'" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+parts+'</svg>'
+}
+export const number = n=>n.toLocaleString('th-TH',{maximumFractionDigits:3})
+export const baht = satang=>'฿'+(satang/100).toLocaleString('th-TH',{minimumFractionDigits:2,maximumFractionDigits:2})
+export const date = d=>new Date(d).toLocaleDateString('th-TH-u-ca-gregory',{day:'numeric',month:'short',year:'numeric',timeZone:'Asia/Bangkok'})
+export const brand = '<span class="brand"><img src="./icon.svg" width="37" height="37" alt="">ToolVault<b>365</b></span>'
+export const nav = {home:['หน้าแรก','LayoutDashboard'],inventory:['คลัง','Package'],scan:['สแกน','ScanLine'],history:['ประวัติ','History'],settings:['ตั้งค่า','Settings']}
+export const quick = {borrow:['ยืมเครื่องมือ','ArrowUpRight','blue'],back:['รับคืน','ArrowDownLeft','green'],receive:['รับเข้า','PackagePlus','purple'],issue:['เบิกออก','PackageMinus','orange'],scan:['สแกน QR','ScanLine','blue'],print:['พิมพ์ QR','Printer','slate']}
+export const button = (act,label,symbol,cls='',id='')=>'<button type="button" data-act="'+act+'" data-id="'+escape(id)+'" class="'+cls+'">'+(symbol?icon(symbol):'')+label+'</button>'
+export const tool = (act,label,symbol,extra='')=>'<button type="button" class="tool '+extra+'" data-act="'+act+'" aria-label="'+label+'" title="'+label+'">'+icon(symbol)+'</button>'
+export const empty = (title,hint,symbol='Boxes',cta='')=>'<div class="empty">'+icon(symbol,32)+'<strong>'+title+'</strong><span>'+hint+'</span>'+cta+'</div>'
+const google = '<svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><path fill="#4285F4" d="M22.6 12.3q0-1.2-.2-2.2H12v4.2h6q-.4 2-2.3 3.2l3.5 2.7q3.4-3.1 3.4-7.9"/><path fill="#34A853" d="M12 23q4.5 0 7.2-2.8l-3.5-2.7a6.7 6.7 0 0 1-10-3.5L2 16.8A11 11 0 0 0 12 23"/><path fill="#FBBC05" d="M5.7 14a7 7 0 0 1 0-4L2 7.2a11 11 0 0 0 0 9.6z"/><path fill="#EA4335" d="M12 5.3q2.5 0 4.2 1.7l3.2-3.2A10.9 10.9 0 0 0 2 7.2L5.7 10A6.6 6.6 0 0 1 12 5.3"/></svg>'
+export function signin(message='') {
+  return `<main class="gate"><div class="entry">
+    <div class="illustration blueprint">${brand}<img src="./toolbox.svg" alt="" class="case"><strong>ทะเบียนเครื่องมือช่างและอะไหล่</strong></div>
+    <section><span class="brand mobile-logo"><img src="./icon.svg" width="38" alt="">ToolVault<b>365</b></span>
+    <h1>เข้าสู่ระบบ</h1><p>ใช้บัญชี Google ที่ได้รับสิทธิ์เพื่อเปิดคลังของคุณ</p>
+    <button data-act="login" class="google">${google}เข้าสู่ระบบด้วย Google</button>
+    <div role="alert" class="error">${escape(message)}</div>
+    <small>${icon('ShieldCheck',17)} สำหรับผู้ใช้งานที่ได้รับอนุญาต</small></section>
+    </div></main>`
+}
+export function alerts(items) {
+  return items.filter(i=>overdue(i)||isLow(i)||i.due===day()).map(i=>({
+    item:i, label:overdue(i)?'เกินกำหนดคืน':i.due===day()?'ครบกำหนดคืนวันนี้':i.quantity===0?'หมดสต็อก':'ถึงจุดสั่งซื้อ',
+    info:i.loanId ? i.borrower : 'เหลือ '+number(i.quantity)+' '+i.unit
+  }))
+}
+
+export function shell(state) {
+  const {page,user,dark,online,items}=state
+  const links = Object.entries(nav).map(([key,[title,symbol]])=>button(key,title,symbol,key===page?'active':'')).join('')
+  const warning = alerts(items).length
+  const name = user.displayName || user.email
+  return `<aside>${brand}<nav>${links}</nav>
+    <div class="account"><span>${escape(name.slice(0,1).toUpperCase())}</span><div><b>${escape(name)}</b><small>ผู้ดูแลระบบ</small></div>${tool('logout','ออกจากระบบ','LogOut')}</div></aside>
+    <div class="workspace"><header><div class="bar">
+      <div class="mobile-logo">${brand}</div>
+      <label class="search">${icon('Search')}<input type="search" id="search" value="${escape(state.term)}" aria-label="ค้นหาทะเบียน" placeholder="ค้นหาชื่อ รหัส ยี่ห้อ หรือรุ่น"></label>
+      <div class="controls"><span class="status ${online?'':'down'}">${online?'ออนไลน์':'กำลังเชื่อมต่อ'}</span>
+      ${tool('theme',dark?'ใช้โหมดสว่าง':'ใช้โหมดมืด',dark?'Sun':'Moon')}
+      <div class="bell">${tool('alerts','การแจ้งเตือน','Bell')}${warning?'<em>'+warning+'</em>':''}</div>
+      ${button('add','เพิ่มรายการ','Plus','primary header-add')}</div>
+    </div></header>
+    <main class="content" id="content"></main></div>
+    <nav class="mobile-nav">${links}</nav>`
+}
+
+function panelHeader(title,action,text) {
+  return '<div class="panel-head"><h2>'+title+'</h2>'+(action?button(action,text+icon('ChevronRight',16),'','link'):'')+'</div>'
+}
+export function warningList(items,all=false) {
+  const rows=alerts(items)
+  return rows.length ? rows.slice(0,all?undefined:4).map(({item:i,label,info})=>
+    `<button class="row" data-act="detail" data-id="${escape(i.id)}"><span class="tile orange">${icon('TriangleAlert')}</span><span class="grow"><b>${escape(i.name)}</b><small>${escape(label+' · '+info)}</small></span>${icon('ChevronRight',16)}</button>`).join('') :
+    empty('ไม่มีรายการแจ้งเตือน','กำหนดคืนและสต็อกที่ต้องตรวจสอบจะแสดงที่นี่','CheckCircle2')
+}
+export function history(events) {
+  return events.length ? events.map(e=>{
+    const [,,tone]=quick[e.action] || ['','','slate']
+    const time=e.at?.toDate()
+    return `<button class="row" data-act="event" data-id="${escape(e.id)}"><span class="tile ${tone}">${icon(quick[e.action]?.[1]||'Plus')}</span>
+      <span class="grow"><b>${actions[e.action]} · ${escape(e.description)}</b><small>${escape(e.codes[0])}${e.codes.length>1?' และอีก '+(e.codes.length-1)+' ชิ้น':''}</small></span>
+      <small class="time">${time ? (day(time)===day()?'วันนี้':date(time))+' '+time.toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit',timeZone:'Asia/Bangkok'}):''}</small></button>`
+  }).join(''):empty('ยังไม่มีประวัติ','เมื่อเพิ่มของหรือทำรายการ ประวัติจะแสดงที่นี่','ClipboardList')
+}
+export function dashboard({items,events}) {
+  const total = items.reduce((s,i)=>s+value(i),0)
+  const cards=Object.entries(groups).map(([key,[label,symbol]],idx)=>{
+    const list=items.filter(i=>i.group===key)
+    const metric=key==='TL'? 'พร้อมใช้ '+list.filter(available).length+' ชิ้น' :
+      key==='AC'? 'รายชิ้น '+list.filter(i=>!isStock(i)).length+' รายการ' : 'ถึงจุดสั่งซื้อ '+list.filter(isLow).length+' รายการ'
+    return `<button data-act="group" data-id="${key}" class="card category"><span class="tile ${['blue','purple','orange','green'][idx]}">${icon(symbol,24)}</span>
+      <b>${label}</b><span class="chev">${icon('ChevronRight',17)}</span><strong>${number(list.length)} <small>${key==='TL'?'ชิ้น':'รายการ'}</small></strong><small>${metric}</small></button>`
+  }).join('')
+  return `<div class="heading"><h1>ภาพรวมคลัง</h1><span>${icon('CalendarDays',17)} ${date(day())}</span></div>
+    <div class="overview">
+      <section class="balance blueprint"><div><span>มูลค่ารวมในทะเบียน</span><strong class="${baht(total).length>12?'long':''}">${baht(total)}</strong>
+      <div class="metrics"><span>ทั้งหมด<b>${number(items.length)} รายการ</b></span><span>กำลังยืม<b>${items.filter(i=>i.loanId).length} ชิ้น</b></span></div></div><img src="./toolbox.svg" alt=""></section>
+      <section class="card shortcuts">${panelHeader('ทำรายการด่วน')}
+        <div>${Object.entries(quick).map(([key,[title,symbol,tone]])=>button(key,title,symbol,tone)).join('')}</div></section>
+    </div><div class="categories">${cards}</div>
+    <div class="lower"><section class="card">${panelHeader('รายการล่าสุด','history','ดูทั้งหมด')}${history(events.slice(0,5))}</section>
+    <section class="card">${panelHeader('แจ้งเตือน','alerts','ดูทั้งหมด')}${warningList(items)}</section></div>`
+}
+export function groupTile(i) {
+  const tone = {TL:'blue',SP:'purple',CS:'orange',AC:'green'}[i.group]
+  return '<span class="tile '+tone+'">'+icon(groups[i.group][1],22)+'</span>'
+}
+export function status(i) {
+  if(isStock(i)) return '<span class="tag '+(isLow(i)?'warn':'')+'">'+number(i.quantity)+' '+escape(i.unit)+'</span>'
+  return '<span class="tag '+(available(i)?'':'warn')+'">'+(available(i)?'พร้อมใช้':overdue(i)?'เกินกำหนด':'ถูกยืม')+'</span>'
+}
+export function inventory({items,term,group}) {
+  const filter = button('group','ทั้งหมด','',!group?'active':'')+Object.entries(groups).map(([key,[name]])=>button('group',name,'',group===key?'active':'',key)).join('')
+  const list=items.filter(i=>(!group || group===i.group) && [i.id,i.name,i.brand,i.model,i.typeName,i.location,i.borrower].join(' ').toLowerCase().includes(term.trim().toLowerCase()))
+  list.sort((a,b)=>a.id.localeCompare(b.id))
+  return `<div class="heading"><h1>คลัง <small>${number(list.length)} รายการ</small></h1>${button('add','เพิ่มรายการ','Plus','primary mobile-add')}</div>
+    <div class="filters">${filter}</div><section class="card">${list.length?list.map(i=>`
+    <button class="row" data-act="detail" data-id="${escape(i.id)}">${groupTile(i)}<span class="grow">
+    <b>${escape(i.name)}</b><small>${escape([i.id,i.brand,i.model,i.location].filter(Boolean).join(' · '))}</small></span>${status(i)}${icon('ChevronRight',16)}</button>`).join(''):
+    empty(term?'ไม่พบรายการ':'ยังไม่มีทะเบียนในกลุ่มนี้',term?'ลองค้นหาด้วยชื่อหรือรหัสอื่น':'เริ่มบันทึกเครื่องมือหรืออะไหล่ชิ้นแรก','Package',button('add','เพิ่มรายการ','Plus','link'))}</section>`
+}
+export function settings({user,dark}) {
+  return `<div class="heading"><h1>ตั้งค่า</h1></div>
+    <section class="card settings"><div class="row">${icon('UserRound')}<span class="grow"><b>${escape(user.email)}</b><small>ผู้ดูแลระบบ</small></span></div>
+    ${button('theme','โหมดมืด <span class="tag">'+(dark?'เปิด':'ปิด')+'</span>','Moon','row')}
+    ${button('help','คู่มือการใช้งาน','Info','row')}
+    ${button('logout','ออกจากระบบ','LogOut','row danger')}</section>
+    <p class="foot">ToolVault365 · v0.1.0</p>`
+}
