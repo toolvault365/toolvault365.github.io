@@ -139,6 +139,11 @@ input::placeholder{color:var(--muted)}
 .filter-info button{flex-shrink:0;min-height:36px}
 .filter-info svg{width:16px}
 .settings .tag{margin-left:auto}
+.settings .live-link,.trial-link{text-decoration:none;color:var(--link);font-weight:550}
+.trial-link{display:block;text-align:center;margin-top:14px;padding:9px}
+.settings .live-link:hover{background:var(--sub)}
+.settings .live-link svg:last-child{margin-left:auto}
+.settings .row.link{font-size:inherit;justify-content:flex-start}
 .foot{margin-top:18px;text-align:center}
 .mobile-nav,.mobile-logo{display:none}
 dialog{background:var(--paper);color:var(--fg);border:none;border-radius:20px;padding:0;width:min(500px,94vw);max-width:none;max-height:92dvh;box-shadow:0 25px 80px #0c1e3440}

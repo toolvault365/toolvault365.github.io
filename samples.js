@@ -1,7 +1,6 @@
-import {doc,runTransaction,Timestamp} from 'firebase/firestore'
-import {db} from './firebase.js'
+import {reference,run,time} from './backend.js'
 
-export const samplesRef = doc(db,'testing','sampleInventory')
+export const samplesRef = reference('testing','sampleInventory')
 export const isSampleCode = code => code.startsWith('DEMO-')
 // Ordered like samples.webp, left to right. Match pictures by ID even after filtering.
 function buildCatalog() {
@@ -59,7 +58,7 @@ export function completeSamples(data) {
   return added.length ? {...data,items:data.items.concat(added)} : data
 }
 
-function seed(batch,today) {
+export function seed(batch,today) {
   const items=catalog.map(i=>({...i}))
   const now=Date.now()
   const events=[]
@@ -70,7 +69,7 @@ function seed(batch,today) {
     const due=today(new Date(now+(n?3:-2)*86400000))
     for(const index of indices) Object.assign(items[index],{number,borrower,due,loanId:batch+'-'+n})
     events.push({id:batch+'-'+n,action:'borrow',description:borrower+' · '+number,
-      codes:indices.map(i=>items[i].id),at:Timestamp.fromMillis(now-(2-n)*60000)})
+      codes:indices.map(i=>items[i].id),at:time(now-(2-n)*60000)})
   })
   return {batch,items,events,lastLoan:loans.length}
 }
@@ -78,7 +77,7 @@ function seed(batch,today) {
 // The entire sample set, including its activity, lives in this one document.
 export function setSamples(previousBatch,today) {
   const batch=crypto.randomUUID()
-  return runTransaction(db,async tx=>{
+  return run(async tx=>{
     const current=(await tx.get(samplesRef)).data()
     if(!navigator.onLine) throw new Error('กรุณาเชื่อมต่ออินเทอร์เน็ต')
     if(previousBatch) {
@@ -92,8 +91,9 @@ export function setSamples(previousBatch,today) {
 }
 
 export async function saveSample(tx,action,input,operationId,changeStock,loanChanges) {
-  const data=completeSamples((await tx.get(samplesRef)).data())
-  if(!data || data.batch!==input.batch) throw new Error('ชุดตัวอย่างเปลี่ยนแล้ว กรุณาเลือกใหม่')
+  const current=completeSamples((await tx.get(samplesRef)).data())
+  if(!current || current.batch!==input.batch) throw new Error('ชุดตัวอย่างเปลี่ยนแล้ว กรุณาเลือกใหม่')
+  const data={...current,items:current.items.map(item=>({...item}))}
   const previous=data.events.find(e=>e.id===operationId)
   if(previous) return previous
   const codes=input.codes
@@ -113,7 +113,7 @@ export async function saveSample(tx,action,input,operationId,changeStock,loanCha
     items[0].quantity=result.balance
     items[0].totalSatang+=result.amount
   }
-  const event={...result,id:operationId,action,codes,note:input.note||'',at:Timestamp.now()}
+  const event={...result,id:operationId,action,codes,note:input.note||'',at:time(Date.now())}
   data.events=[event,...data.events].slice(0,50)
   tx.set(samplesRef,data)
   return event

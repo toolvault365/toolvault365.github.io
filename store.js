@@ -1,6 +1,5 @@
-import {Bytes, getDocFromServer,collection, doc, onSnapshot, runTransaction, serverTimestamp, query, orderBy, limit} from 'firebase/firestore'
-import {db} from './firebase.js'
-import {samplesRef,saveSample,isSampleCode,completeSamples} from './samples.js'
+import {reference,run,read,watch,bytes,serverTime} from './backend.js'
+import {samplesRef,saveSample,isSampleCode,completeSamples,seed} from './samples.js'
 
 export const groups = {
   TL: ['เครื่องมือช่าง','Drill','DR','สว่าน'],
@@ -16,34 +15,16 @@ export const overdue = item => item.loanId && item.due < day()
 export const value = item => isStock(item) ? item.totalSatang : item.costSatang
 export const actions = {add:'ลงทะเบียน',photos:'แก้ไขรูปภาพ',borrow:'ยืม',back:'คืน',receive:'รับเข้า',issue:'เบิกออก'}
 export const roundQty = n => Math.round(n * 1000) / 1000
-const reference = (name,id) => doc(db,name,id)
 const ensure = (valid,message) => { if(!valid) throw new Error(message) }
 
 export function subscribe(onData,onError) {
-  const streams = {
-    samples: samplesRef,
-    items: collection(db,'items'),
-    events: query(collection(db,'events'),orderBy('at','desc'),limit(50))
-  }
-  const fresh = new Set()
-  const data = {}
-  const cancel = Object.entries(streams).map(([name,source]) =>
-    onSnapshot(source,{includeMetadataChanges:true},snapshot => {
-      if(snapshot.metadata.hasPendingWrites) return
-      if(snapshot.metadata.fromCache) {
-        fresh.delete(name)
-      } else {
-        fresh.add(name)
-        data[name] = name==='samples' ? completeSamples(snapshot.data()) : snapshot.docs.map(d=>({...d.data(),id:d.id}))
-      }
-      if(fresh.size !== Object.keys(streams).length) return onData(null)
-      const samples=data.samples
-      const items=data.items.concat(samples?.items || [])
-      const events=data.events.concat(samples?.events || []).sort((a,b)=>b.at.toMillis()-a.at.toMillis()).slice(0,50)
-      onData({items,events,batch:samples?.batch || ''})
-    },onError)
-  )
-  return () => cancel.forEach(stop=>stop())
+  return watch(samplesRef,data=>{
+    if(!data) return onData(null)
+    const samples=completeSamples(data.samples)
+    const items=data.items.concat(samples?.items || [])
+    const events=data.events.concat(samples?.events || []).sort((a,b)=>b.at.toMillis()-a.at.toMillis()).slice(0,50)
+    onData({items,events,batch:samples?.batch || ''})
+  },onError,()=>seed(crypto.randomUUID(),day))
 }
 
 function money(n) {
@@ -60,7 +41,7 @@ function quantity(n) {
 
 export async function readPhotos(item) {
   if(!item.photoCount) return []
-  const docSnap=await getDocFromServer(reference('photos',item.id))
+  const docSnap=await read(reference('photos',item.id))
   const data=docSnap.data()
   ensure(data?.revision===item.photoRevision && data?.images?.length===item.photoCount,'รูปมีการเปลี่ยนแปลง กรุณาเปิดทะเบียนใหม่')
   return data.images.map(bytes=>bytes.toBase64())
@@ -71,11 +52,11 @@ function writePhotos(tx,id,photos,revision) {
   ensure(images.length<=5 && images.every(image=>image.length<=204800),'เกินขนาดรูปที่รองรับ')
   const ref=reference('photos',id)
   if(images.length) {
-    tx.set(ref,{revision,images:images.map(image=>Bytes.fromBase64String(image))})
+    tx.set(ref,{revision,images:images.map(image=>bytes(image))})
   } else {
     tx.delete(ref)
   }
-  return {photoCount:images.length,photoRevision:revision,thumbnail:thumb?Bytes.fromBase64String(thumb):null}
+  return {photoCount:images.length,photoRevision:revision,thumbnail:thumb?bytes(thumb):null}
 }
 
 async function editPhotos(tx,input,revision) {
@@ -99,7 +80,7 @@ async function register(tx,input,revision) {
   const ref = reference('items',id)
   ensure(!(await tx.get(ref)).exists(),'รหัสนี้ถูกใช้แล้ว กรุณาตรวจสอบเลขลำดับ')
   const stock = group==='SP' || group==='CS' || (group==='AC' && input.mode==='stock')
-  const item = {name, group, brand, model, location, typeName, prefix, createdAt:serverTimestamp()}
+  const item = {name, group, brand, model, location, typeName, prefix, createdAt:serverTime()}
   const cost = money(input.price)
   if(stock) {
     const count = Number(input.quantity)===0 ? 0 : quantity(input.quantity)
@@ -143,7 +124,7 @@ async function loan(tx,action,input,items,eventId) {
     const number = counter.id+'-'+String(last+1).padStart(4,'0')
     const details = loanChanges(action,input,items,eventId,number)
     tx.set(counter,{last:last+1})
-    tx.set(reference('loans',eventId),{...details,at:serverTimestamp(),codes,open:codes})
+    tx.set(reference('loans',eventId),{...details,at:serverTime(),codes,open:codes})
     for(const item of items) tx.update(item.ref,details)
     return {codes,description:input.borrower+' · '+number}
   }
@@ -152,7 +133,7 @@ async function loan(tx,action,input,items,eventId) {
   const record = (await tx.get(ref)).data()
   ensure(record && codes.every(c=>record.open.includes(c)),'กรุณาตรวจสอบรายการค้างคืน')
   const open = record.open.filter(c=>!codes.includes(c))
-  tx.update(ref,{open,...(!open.length ? {closedAt:serverTimestamp()} : {})})
+  tx.update(ref,{open,...(!open.length ? {closedAt:serverTime()} : {})})
   for(const item of items) tx.update(item.ref,changes)
   return {codes,description:record.borrower+' · '+record.number,loanId:input.loanId}
 }
@@ -173,7 +154,7 @@ function changeStock(action,input,item) {
 
 export async function save(action,input,user,operationId) {
   const event = reference('events',operationId)
-  return runTransaction(db,async tx=>{
+  return run(async tx=>{
     ensure(navigator.onLine,'ต้องเชื่อมต่ออินเทอร์เน็ตก่อนบันทึก')
     if(action!=='add' && input.codes.some(isSampleCode)) {
       return saveSample(tx,action,input,operationId,changeStock,loanChanges)
@@ -192,7 +173,7 @@ export async function save(action,input,user,operationId) {
         tx.update(items[0].ref,{quantity:result.balance,totalSatang:items[0].totalSatang+result.amount})
       }
     }
-    tx.set(event,{...result, action, by:user.uid, note:input.note || '', at:serverTimestamp()})
+    tx.set(event,{...result, action, by:user.uid, note:input.note || '', at:serverTime()})
     return result
   })
 }

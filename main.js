@@ -1,6 +1,6 @@
 import '@fontsource-variable/noto-sans-thai'
 import './style.css'
-import {watchAuth,login,logout,allowed} from './firebase.js'
+import {backend,trial,publicTrial,trialURL,liveURL} from './backend.js'
 import {day,readPhotos} from './store.js'
 import {photoEditor} from './photos.js'
 import {setSamples,sampleCount} from './samples.js'
@@ -94,15 +94,18 @@ function reset() {
 }
 async function signout() {
   reset()
-  try { await logout() } catch { root.innerHTML=signin('ออกจากระบบไม่สำเร็จ กรุณาโหลดหน้าอีกครั้ง') }
+  try { await backend.logout() } catch { root.innerHTML=signin('ออกจากระบบไม่สำเร็จ กรุณาโหลดหน้าอีกครั้ง') }
 }
-watchAuth(async user=>{
+if(trial) {
+  state.user={displayName:'ทดลอง',uid:'trial'}
+  start()
+} else backend.watchAuth(async user=>{
   const seq=++authSequence
   reset()
   if(!user) return
   root.innerHTML='<div class="loading">กำลังตรวจสอบสิทธิ์…</div>'
   let ok=false
-  try {ok=await allowed(user)} catch {permissionMessage='ตรวจสอบสิทธิ์ไม่สำเร็จ กรุณาลองอีกครั้ง'}
+  try {ok=await backend.allowed(user)} catch {permissionMessage='ตรวจสอบสิทธิ์ไม่สำเร็จ กรุณาลองอีกครั้ง'}
   if(seq!==authSequence) return
   if(!ok) {
     permissionMessage ||= 'บัญชีนี้ไม่ได้รับสิทธิ์ใช้งาน กรุณาเลือกบัญชีอื่น'
@@ -118,7 +121,7 @@ async function enter() {
   const btn=$('.google')
   btn.disabled=true
   $('.error').textContent='กำลังเปิดหน้าต่าง Google…'
-  try { await login() } catch(e) {
+  try { await backend.login() } catch(e) {
     const messages={
       'auth/popup-closed-by-user':'ยกเลิกการเข้าสู่ระบบแล้ว',
       'auth/popup-blocked':'กรุณาอนุญาตหน้าต่างป๊อปอัปแล้วลองอีกครั้ง',
@@ -235,13 +238,24 @@ function label(id) {
   const item=state.items.find(i=>i.id===id)
   if(!item) return notify('ไม่พบทะเบียน')
   modal('ฉลาก QR','<div class="label"><canvas></canvas><div><b>'+escape(item.name)+'</b><span>'+escape(id)+'</span></div></div>'+button('print-now','พิมพ์ฉลาก','Printer','primary wide'))
-  QRCode.toCanvas($('.label canvas'),'https://toolvault365.github.io/#item/'+id,{width:300,margin:3})
+  QRCode.toCanvas($('.label canvas'),(trial?trialURL:liveURL)+'#item/'+id,{width:300,margin:3})
+  if(trial) $('.label').insertAdjacentHTML('afterend','<p>ฉลากทดลองเปิดชุดตัวอย่างในหน้าใหม่ รายการที่เพิ่มเองจะค้นหาได้เฉพาะในหน้านี้</p>')
+}
+
+async function copyTrialLink() {
+  try {
+    await navigator.clipboard.writeText(trialURL)
+    notify('คัดลอกลิงก์ทดลองแล้ว')
+  } catch {
+    modal('ลิงก์ทดลอง','<label>คัดลอกลิงก์นี้เพื่อส่งให้ผู้ทดสอบ<input type="text" readonly value="'+escape(trialURL)+'"></label>')
+    panel.querySelector('input').select()
+  }
 }
 
 function sampleDialog(removing) {
   const title=removing?'ล้างข้อมูลตัวอย่างทั้งหมด':'เพิ่มข้อมูลตัวอย่าง'
   const explanation=removing ?
-    'ล้างทะเบียน DEMO ทั้ง '+sampleCount+' รายการ พร้อมประวัติยืม–คืนและสต็อกตัวอย่างในทุกอุปกรณ์ ข้อมูลจริงจะยังอยู่ครบ' :
+    'ล้างทะเบียน DEMO ทั้ง '+sampleCount+' รายการ พร้อมประวัติยืม–คืนและสต็อกตัวอย่าง'+(trial?'ในหน้านี้ รายการที่เพิ่มเองจะยังอยู่':'ในทุกอุปกรณ์ ข้อมูลจริงจะยังอยู่ครบ') :
     'เพิ่มทะเบียนตัวอย่าง '+sampleCount+' รายการในคลัง พร้อมภาพการ์ตูน รายการยืม และการแจ้งเตือน ตัวอย่างใช้รหัส DEMO และรวมอยู่ในยอดหน้าแรกจนกว่าจะล้าง'
   modal(title,'<p>'+explanation+'</p><form data-action="'+(removing?'purge':'seed')+'"><div role="alert" class="form-error"></div><div class="commands">'+button('close','ยกเลิก','','secondary')+'<button type="submit" class="submit '+(removing?'remove':'primary')+'">'+(removing?'ยืนยันล้าง':'ยืนยันเพิ่ม')+'</button></div></form>')
 }
@@ -249,9 +263,10 @@ document.addEventListener('click',e=>{
   const target=e.target.closest('button[data-act]')
   if(!target || busy) return
   const {act,id}=target.dataset
-  if(act==='login') return enter()
+  if(act==='login' && !trial) return enter()
   if(act==='close') return close()
-  if(act==='logout') return signout()
+  if(act==='logout' && !trial) return signout()
+  if(act==='copy-trial' && publicTrial) return copyTrialLink()
   if(!state.user) return
   if(act==='retry') return start()
   if(act==='theme') {
@@ -271,7 +286,7 @@ document.addEventListener('click',e=>{
   if(act==='scan') return scanner()
   if(act==='label') return label(id)
   if(act==='print-now') return window.print()
-  if(act==='help') return modal('คู่มือการใช้งาน','<h3>เริ่มใช้งาน</h3><p>กดเพิ่มรายการ เลือกกลุ่มและตรวจรหัสย่อ เครื่องมือจะได้รับรหัสรายชิ้น ส่วนอะไหล่และวัสดุจะมียอดคงเหลือ</p><h3>ทำรายการ</h3><p>เลือกยืมหรือรับคืนจากหน้าแรก ติ๊กเครื่องมือที่ส่งมอบจริง รับเข้าและเบิกออกใช้หน่วยเดียวกับทะเบียน</p><h3>รุ่น '+version+'</h3><p>ชุดตัวอย่างมี 30 รายการพร้อมภาพการ์ตูน แตะที่รูปในหน้าข้อมูลทะเบียนเพื่อดูภาพใหญ่ ชุดเดิมจะได้รายการเพิ่มโดยอัตโนมัติ</p><h3>รุ่น 0.3.0</h3><p>เพิ่มรูปได้สูงสุด 5 รูป ถ่ายด้วยกล้องหรือเลือกรูปจากเครื่อง แตะภาพเพื่อขยาย ตั้งเป็นรูปหลัก หรือนำออก ระบบย่อรูปให้ก่อนบันทึก แตะรูปในหน้าทะเบียนเพื่อจัดการรูปภายหลัง</p><h3>รุ่น 0.2.0</h3><p>เลือกกลุ่มในคลัง หรือกดตัวกรองเพื่อเลือกหลายเงื่อนไข ล้างตัวกรองจะล้างคำค้นด้วย</p><p>เมนูพิเศษในตั้งค่าใช้เพิ่มและล้างชุดตัวอย่าง DEMO ได้ แยกใบยืมตัวอย่างกับของจริง รายการที่เพิ่มเองเป็นข้อมูลจริงเสมอ</p><h3>รุ่น 0.1.0</h3><p>รองรับฉลาก QR สำหรับพิมพ์ผ่านเบราว์เซอร์และประวัติ 50 รายการล่าสุด ต้องออนไลน์เพื่อบันทึก</p>')
+  if(act==='help') return modal('คู่มือการใช้งาน','<h3>เริ่มใช้งาน</h3><p>กดเพิ่มรายการ เลือกกลุ่มและตรวจรหัสย่อ เครื่องมือจะได้รับรหัสรายชิ้น ส่วนอะไหล่และวัสดุจะมียอดคงเหลือ</p><h3>ทำรายการ</h3><p>เลือกยืมหรือรับคืนจากหน้าแรก ติ๊กเครื่องมือที่ส่งมอบจริง รับเข้าและเบิกออกใช้หน่วยเดียวกับทะเบียน</p><h3>รุ่น '+version+'</h3><p>'+(trial?'ทดลองได้ทันที ข้อมูลและรูปที่เพิ่มใช้ได้ในหน้านี้เท่านั้น รีเฟรชเพื่อเริ่มใหม่':'คลังจริงเปิดให้บัญชี Google ที่ได้รับสิทธิ์เท่านั้น')+'</p><h3>รุ่น 0.4.0</h3><p>ชุดตัวอย่างมี 30 รายการพร้อมภาพการ์ตูน แตะที่รูปในหน้าข้อมูลทะเบียนเพื่อดูภาพใหญ่ ชุดเดิมจะได้รายการเพิ่มโดยอัตโนมัติ</p><h3>รุ่น 0.3.0</h3><p>เพิ่มรูปได้สูงสุด 5 รูป ถ่ายด้วยกล้องหรือเลือกรูปจากเครื่อง แตะภาพเพื่อขยาย ตั้งเป็นรูปหลัก หรือนำออก ระบบย่อรูปให้ก่อนบันทึก แตะรูปในหน้าทะเบียนเพื่อจัดการรูปภายหลัง</p><h3>รุ่น 0.2.0</h3><p>เลือกกลุ่มในคลัง หรือกดตัวกรองเพื่อเลือกหลายเงื่อนไข ล้างตัวกรองจะล้างคำค้นด้วย</p><p>เมนูพิเศษในตั้งค่าใช้เพิ่มและล้างชุดตัวอย่าง DEMO ได้ แยกใบยืมรหัส DEMO ออกจากรายการที่เพิ่มเอง</p><h3>รุ่น 0.1.0</h3><p>รองรับฉลาก QR สำหรับพิมพ์ผ่านเบราว์เซอร์และประวัติ 50 รายการล่าสุด ต้องออนไลน์เพื่อบันทึก</p>')
   if(act==='event') {
     const rec=state.events.find(i=>i.id===id)
     return modal(actions[rec.action],'<p>'+escape(rec.description)+'</p><p>'+escape(rec.note)+'</p>'+rec.codes.map(c=>button('detail',escape(c),'Package','row',c)).join(''))
@@ -328,7 +343,7 @@ panel.addEventListener('submit',async e=>{
   busy=true
   form.inert=true
   const original=submit.innerHTML
-  submit.textContent='กำลังยืนยันกับฐานข้อมูล…'
+  submit.textContent=trial?'กำลังบันทึกในหน้านี้…':'กำลังยืนยันกับฐานข้อมูล…'
   try {
     if(action==='seed'||action==='purge') {
       if(action==='purge' && !input.batch) throw new Error('ไม่มีข้อมูลตัวอย่าง')

@@ -1,4 +1,4 @@
-import {SlidersHorizontal, ChevronLeft, FlaskConical, Trash2, LayoutDashboard, Package, History, Settings, ScanLine, Bell, Moon, Sun, Plus,
+import {SlidersHorizontal, ChevronLeft, FlaskConical, Link2, Trash2, LayoutDashboard, Package, History, Settings, ScanLine, Bell, Moon, Sun, Plus,
   Search, X, ArrowUpRight, ArrowDownLeft, PackagePlus, PackageMinus, QrCode, Check,
   ArrowRight, ChevronRight, LogOut, Drill, Cog, Nut, BatteryCharging, CheckCircle2,
   TriangleAlert, Clock3, Warehouse, CalendarDays, WifiOff, ShieldCheck, Printer,
@@ -6,10 +6,11 @@ import {SlidersHorizontal, ChevronLeft, FlaskConical, Trash2, LayoutDashboard, P
 import {actions,groups,day,available,isStock,isLow,overdue,value} from './store.js'
 import {version} from './package.json'
 import {isSampleCode,sampleCount,sampleIndex} from './samples.js'
+import {publicTrial,trial,liveURL,trialURL} from './backend.js'
 const displayName = user=> (user.displayName?.trim() || user.providerData?.find(p=>p.displayName)?.displayName?.trim() || user.email.split('@')[0]).split(/\s+/)[0]
 const credit = '<p class="foot">Develop by Rerk Yanil</p>'
 
-const icons = {SlidersHorizontal,ChevronLeft,FlaskConical,Trash2,LayoutDashboard,Package,History,Settings,ScanLine,Bell,Moon,Sun,Plus,Search,
+const icons = {SlidersHorizontal,ChevronLeft,FlaskConical,Link2,Trash2,LayoutDashboard,Package,History,Settings,ScanLine,Bell,Moon,Sun,Plus,Search,
   X,ArrowUpRight,ArrowDownLeft,PackagePlus,PackageMinus,QrCode,Check,ArrowRight,ChevronRight,
   LogOut,Drill,Cog,Nut,BatteryCharging,CheckCircle2,TriangleAlert,Clock3,Warehouse,
   CalendarDays,WifiOff,ShieldCheck,Printer,Camera,RotateCw,Boxes,ClipboardList,UserRound,ImagePlus,ArrowLeft,Info,RefreshCw}
@@ -35,7 +36,8 @@ export function signin(message='') {
     <h1>เข้าสู่ระบบ</h1><p>ใช้บัญชี Google ที่ได้รับสิทธิ์เพื่อเปิดคลังของคุณ</p>
     <button data-act="login" class="google">${google}เข้าสู่ระบบด้วย Google</button>
     <div role="alert" class="error">${escape(message)}</div>
-    <small>${icon('ShieldCheck',17)} สำหรับผู้ใช้งานที่ได้รับอนุญาต</small>${credit}</section>
+    <small>${icon('ShieldCheck',17)} สำหรับผู้ใช้งานที่ได้รับอนุญาต</small>
+    ${publicTrial?'<a class="trial-link" href="'+escape(trialURL)+'">ทดลองใช้โดยไม่เข้าสู่ระบบ</a>':''}${credit}</section>
     </div></main>`
 }
 export function alerts(items) {
@@ -51,7 +53,7 @@ export function shell(state) {
   const warning = alerts(items).length
   const name = displayName(user)
   return `<aside>${brand}<nav>${links}</nav>
-    <div class="account">${button('logout','ออกจากระบบ','LogOut')}</div></aside>
+    <div class="account">${trial?button('copy-trial','คัดลอกลิงก์ทดลอง','Link2'):button('logout','ออกจากระบบ','LogOut')}</div></aside>
     <div class="workspace"><header><div class="bar">
       <div class="mobile-logo">${brand}</div>
       <label class="search">${icon('Search')}<input type="search" id="search" value="${escape(state.term)}" aria-label="ค้นหาทะเบียน" placeholder="ค้นหาชื่อ รหัส ยี่ห้อ หรือรุ่น"></label>
@@ -92,7 +94,8 @@ export function dashboard({items,events,batch}) {
       <b>${label}</b><span class="chev">${icon('ChevronRight',17)}</span><strong>${number(list.length)} <small>${key==='TL'?'ชิ้น':'รายการ'}</small></strong><small>${metric}</small></button>`
   }).join('')
   return `<div class="heading home-title"><h1>ภาพรวมคลัง</h1><span>${icon('CalendarDays',17)} ${date(day())}</span></div>
-    ${batch?button('settings','ยอดรวมมีข้อมูลตัวอย่าง '+sampleCount+' รายการ '+icon('ChevronRight',16),'FlaskConical','sample-banner'):''}
+    ${trial?button('settings','โหมดทดลอง · รีเฟรชแล้วเริ่มใหม่ '+icon('ChevronRight',16),'FlaskConical','sample-banner'):
+      batch?button('settings','ยอดรวมมีข้อมูลตัวอย่าง '+sampleCount+' รายการ '+icon('ChevronRight',16),'FlaskConical','sample-banner'):''}
     <div class="overview">
       <section class="balance blueprint"><div><span>มูลค่ารวมในทะเบียน</span><strong class="${baht(total).length>12?'long':''}">${baht(total)}</strong>
       <div class="metrics"><span>ทั้งหมด<b>${number(items.length)} รายการ</b></span><span>กำลังยืม<b>${items.filter(i=>i.loanId).length} ชิ้น</b></span></div></div><img src="./toolbox.svg" alt=""></section>
@@ -162,10 +165,12 @@ export function inventory({items,term,group,condition,brandFilter,place}) {
 }
 export function settings({user,dark,batch}) {
   return `<div class="heading"><h1>ตั้งค่า</h1></div>
-    <section class="card settings"><div class="row">${icon('UserRound')}<span class="grow"><b>${escape(displayName(user))}</b></span></div>
+    <section class="card settings"><div class="row">${icon(trial?'FlaskConical':'UserRound')}<span class="grow"><b>${trial?'โหมดทดลอง':escape(displayName(user))}</b>
+      ${trial?'<small>ข้อมูลและรูปที่เพิ่มอยู่ในหน้านี้เท่านั้น รีเฟรชเพื่อเริ่มใหม่ด้วยชุดตัวอย่าง 30 รายการ</small>':''}</span></div>
+    ${publicTrial?button('copy-trial','คัดลอกลิงก์ทดลอง','Link2','row link'):''}
     ${button('theme','โหมดมืด <span class="tag">'+(dark?'เปิด':'ปิด')+'</span>','Moon','row')}
     ${button('help','คู่มือการใช้งาน','Info','row')}
-    ${button('logout','ออกจากระบบ','LogOut','row danger')}</section>
+    ${trial?'<a class="row live-link" href="'+escape(liveURL)+'" target="_blank" rel="noopener">'+icon('ShieldCheck')+'เปิดคลังจริงด้วยบัญชี Google '+icon('ArrowUpRight',16)+'</a>':button('logout','ออกจากระบบ','LogOut','row danger')}</section>
     <section class="card trial"><h2>${icon('FlaskConical')} เมนูพิเศษช่วงทดสอบ</h2>
       <p>${batch?'มีข้อมูลตัวอย่าง '+sampleCount+' รายการในคลัง':'ลองใช้ข้อมูล '+sampleCount+' รายการ ครบทั้ง 4 กลุ่ม'} พร้อมภาพการ์ตูนทุกรายการ มีตัวอย่างการยืมและสต็อกใกล้หมด</p>
       <button data-act="seed" class="row" ${batch?'disabled':''}>${icon('Plus')} เพิ่มข้อมูลตัวอย่าง</button>
