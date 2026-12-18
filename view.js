@@ -26,6 +26,21 @@ export const brand = '<span class="brand"><img src="./icon.svg" width="37" heigh
 export const nav = {home:['หน้าแรก','LayoutDashboard'],inventory:['คลัง','Package'],scan:['สแกน','ScanLine'],history:['ประวัติ','History'],settings:['ตั้งค่า','Settings']}
 export const quick = {borrow:['ยืมเครื่องมือ','ArrowUpRight','blue'],back:['รับคืน','ArrowDownLeft','green'],receive:['รับเข้า','PackagePlus','purple'],issue:['เบิกออก','PackageMinus','orange'],scan:['สแกน QR','ScanLine','blue'],print:['พิมพ์ QR','Printer','slate']}
 export const button = (act,label,symbol,cls='',id='')=>'<button type="button" data-act="'+act+'" data-id="'+escape(id)+'" class="'+cls+'">'+(symbol?icon(symbol):'')+label+'</button>'
+export function locationPicker({places,selected='',recent=[]},owner='') {
+  const current=places.byId.get(selected)||places.root
+  const crumbs=[places.root,...current.trail]
+  const recentNodes=recent.map(id=>places.byId.get(id)).filter(Boolean)
+  const row=node=>`<button type="button" class="row picker-row" data-act="picker-level" data-id="${escape(node.id)}"><span class="tile blue">${icon(node.depth===1?'Warehouse':'FolderTree',18)}</span><span class="grow"><b>${escape(node.name)}</b><small>${escape(node.code+' · '+node.path)}</small></span>${icon('ChevronRight',17)}</button>`
+  return `<div class="dialog-head"><h2 id="picker-title">เลือกที่เก็บ</h2>${tool('close-picker','ปิด','X')}</div><div class="body location-picker" data-owner="${escape(owner)}">
+    <div class="picker-crumbs" aria-label="ลำดับที่เก็บ">${crumbs.map(node=>button('picker-level',escape(node.id?node.name:'ทั้งหมด'),node.id?'FolderTree':'Warehouse','link',node.id)).join(icon('ChevronRight',14))}</div>
+    <label class="location-search">ค้นหาอาคาร ห้อง ตู้ ชั้น หรือกล่อง<input id="location-search" type="search" autocomplete="off" placeholder="พิมพ์ชื่อ รหัส หรือเส้นทาง"></label>
+    <small id="location-match" role="status"></small>
+    ${recentNodes.length?`<section class="recent-places"><b>ใช้ล่าสุด</b>${recentNodes.map(node=>button('recent-place',escape(node.name),'Clock3','chip',node.id)).join('')}</section>`:''}
+    <div class="location-actions">${button('picker-create','เพิ่มตำแหน่งย่อยใน '+(current.id?escape(current.name):'ระดับบนสุด'),'Plus','secondary grow',current.id)}${button('scan-location','สแกน QR','ScanLine','secondary')}</div>
+    <div class="picker-children" aria-label="ตำแหน่งย่อย">${current.children.map(row).join('')||'<p class="place-hint">ไม่มีตำแหน่งย่อยในระดับนี้</p>'}</div>
+    <div class="picker-footer">${button('picker-select','เลือก '+(current.id?escape(current.name):'ไม่ระบุที่เก็บ'),'Check','primary wide',current.id)}</div>
+  </div>`
+}
 export const tool = (act,label,symbol,extra='')=>'<button type="button" class="tool '+extra+'" data-act="'+act+'" aria-label="'+label+'" title="'+label+'">'+icon(symbol)+'</button>'
 export const empty = (title,hint,symbol='Boxes',cta='')=>'<div class="empty">'+icon(symbol,32)+'<strong>'+title+'</strong><span>'+hint+'</span>'+cta+'</div>'
 const google = '<svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><path fill="#4285F4" d="M22.6 12.3q0-1.2-.2-2.2H12v4.2h6q-.4 2-2.3 3.2l3.5 2.7q3.4-3.1 3.4-7.9"/><path fill="#34A853" d="M12 23q4.5 0 7.2-2.8l-3.5-2.7a6.7 6.7 0 0 1-10-3.5L2 16.8A11 11 0 0 0 12 23"/><path fill="#FBBC05" d="M5.7 14a7 7 0 0 1 0-4L2 7.2a11 11 0 0 0 0 9.6z"/><path fill="#EA4335" d="M12 5.3q2.5 0 4.2 1.7l3.2-3.2A10.9 10.9 0 0 0 2 7.2L5.7 10A6.6 6.6 0 0 1 12 5.3"/></svg>'

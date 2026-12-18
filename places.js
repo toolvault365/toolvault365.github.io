@@ -114,7 +114,7 @@ export function examplePlaces(items) {
   const tree=copyTree()
   let seq=0
   const add=(parent,name)=>addNode(tree,parent,'demo-'+(++seq),name)
-  const building=add(tree,'บ้านหลัก')
+  const building=add(tree,'อาคารช่าง')
   const room=add(building,'ห้องเครื่องมือ')
   const links=new Map()
   for(const [name,labels] of [['ตู้ A',['ชั้น 1','ชั้น 2']],['ตู้ B',['ชั้น 1','ชั้น 2','ชั้น 3']],['ตู้ C',['ชั้น 1']]]) {

@@ -7,9 +7,9 @@ import {setSamples,sampleCount} from './samples.js'
 import {clearFilters,filterPanel} from './view.js'
 import {version} from './package.json'
 import {indexPlaces,pathCode} from './places.js'
-import {placesPage,moveForm,placeForm,placeOptions,updatePlaceFields} from './place-ui.js'
+import {placesPage,moveForm,placeForm,updatePlaceFields} from './place-ui.js'
 import {subscribe,save,actions} from './store.js'
-import {escape,button,tool,empty,signin,shell,dashboard,inventory,history,warningList,settings,quick} from './view.js'
+import {escape,button,tool,icon,empty,signin,shell,dashboard,inventory,history,warningList,settings,quick,locationPicker} from './view.js'
 import {registration,transaction,refreshRegister,refreshReturn,detail,editImages} from './forms.js'
 import QRCode from 'qrcode'
 import jsQR from 'jsqr'
@@ -17,7 +17,8 @@ import jsQR from 'jsqr'
 const $=selector=>document.querySelector(selector)
 const root=$('#root'), panel=$('#panel')
 const placeEditor=$('#place-editor')
-const state={user:null,online:false,items:[],events:[],places:indexPlaces(),placePage:'',page:'home',...clearFilters,batch:'',dark:false}
+const placePickerDialog=$('#place-picker')
+const state={user:null,online:false,items:[],events:[],places:indexPlaces(),placePage:'',placeRecent:[],page:'home',...clearFilters,batch:'',dark:false}
 try { state.dark=localStorage.getItem('tv365-theme')==='dark' } catch {}
 const pages = {
   home:dashboard, inventory, settings, places:placesPage,
@@ -149,6 +150,8 @@ function stopVideo() {
   camera=null
 }
 function close() {
+  placePickerDialog.close()
+  placePickerDialog.replaceChildren()
   placeEditor.close()
   placeEditor.replaceChildren()
   stopVideo()
@@ -181,6 +184,10 @@ function findCode(raw) {
       if(panel.querySelector('#lookup')) close()
       return notify('ไม่พบที่เก็บนี้ในคลังปัจจุบัน')
     }
+    if(pickerScanOwner && pickerOwner) {
+      pickerScanOwner=''
+      return choosePlace(place.id)
+    }
     return go('places',{placePage:place.id})
   }
   const code=raw.trim().split('#item/').pop().toUpperCase()
@@ -202,6 +209,72 @@ function findCode(raw) {
     }
   }
 }
+let pickerOwner='',pickerCurrent='',pickerScanOwner=''
+function updatePicker(placeId) {
+  pickerCurrent=placeId
+  placePickerDialog.innerHTML=locationPicker({places:state.places,selected:placeId,recent:state.placeRecent},pickerOwner)
+  if(!placePickerDialog.open) placePickerDialog.showModal()
+  const input=placePickerDialog.querySelector('#location-search')
+  if(input)input.focus({preventScroll:true})
+}
+function openPlacePicker(owner) {
+  const field=panel.querySelector('[data-owner="'+CSS.escape(owner)+'"] [name=placeId]')
+  if(!field)return
+  pickerOwner=owner
+  updatePicker(field.value)
+}
+function choosePlace(id) {
+  const owner=pickerOwner
+  const form=panel.querySelector('[data-owner="'+CSS.escape(owner)+'"]')?.closest('form')
+  const node=state.places.byId.get(id)
+  if(!form||!node)return notify('ไม่พบที่เก็บ กรุณาเลือกอีกครั้ง')
+  form.elements.placeId.value=id
+  form.querySelector('.picked-name').textContent=node.id?node.name:'ยังไม่ระบุที่เก็บ'
+  form.querySelector('.picked-path').textContent=node.path
+  form.querySelector('.picked-code').textContent=node.code
+  state.placeRecent=[id,...state.placeRecent.filter(x=>x!==id)].slice(0,5)
+  placePickerDialog.close()
+}
+placePickerDialog.addEventListener('click',e=>{
+  const target=e.target.closest('button[data-act]')
+  if(!target)return
+  const {act,id}=target.dataset
+  if(act==='close-picker')return placePickerDialog.close()
+  if(act==='picker-level'||act==='recent-place')return updatePicker(id)
+  if(act==='picker-select')return choosePlace(id)
+  if(act==='picker-create')return showPlaceEditor('create',pickerCurrent,true)
+  if(act==='scan-location'){
+    pickerScanOwner=pickerOwner
+    const actions=placePickerDialog.querySelector('.location-actions')
+    actions.insertAdjacentHTML('afterend','<div class="picker-camera"><video muted playsinline></video><button data-act="camera" class="secondary wide">เปิดกล้องอ่าน QR</button></div>')
+    return
+  }
+})
+placePickerDialog.addEventListener('input',e=>{
+  if(e.target.id!=='location-search')return
+  const term=e.target.value.trim().toLocaleLowerCase()
+  const status=placePickerDialog.querySelector('#location-match')
+  let matches=0
+  for(const row of placePickerDialog.querySelectorAll('.picker-children [data-id]')){
+    const node=state.places.byId.get(row.dataset.id)
+    const found=!term||[node?.name,node?.code,node?.path].some(x=>x?.toLocaleLowerCase().includes(term))
+    row.hidden=!found
+    if(found)matches++
+  }
+  status.textContent=term?(matches+' ตำแหน่ง · แตะเพื่อเปิด'): ''
+  if(term)for(const node of state.places.list.filter(p=>[p.name,p.code,p.path].some(x=>x.toLocaleLowerCase().includes(term))).slice(0,30)){
+    if(placePickerDialog.querySelector('[data-act="search-result"][data-id="'+CSS.escape(node.id)+'"]'))continue
+    const row=document.createElement('button')
+    row.type='button';row.className='row picker-row';row.dataset.act='search-result';row.dataset.id=node.id
+    row.innerHTML='<span class="grow"><b>'+escape(node.name)+'</b><small>'+escape(node.code+' · '+node.path)+'</small></span>'+icon('ChevronRight',16)
+    placePickerDialog.querySelector('.picker-children').append(row)
+  }
+  if(!term)placePickerDialog.querySelectorAll('[data-act="search-result"]').forEach(n=>n.remove())
+})
+placePickerDialog.addEventListener('click',e=>{
+  const target=e.target.closest('[data-act="search-result"]')
+  if(target)updatePicker(target.dataset.id)
+})
 async function manageImages(item) {
   if(!item) return
   modal('รูปภาพ','<p class="photo-load">กำลังเปิดรูป…</p>')
@@ -246,7 +319,17 @@ async function scan() {
         ctx.drawImage(video,0,0,canvas.width,canvas.height)
         const img=ctx.getImageData(0,0,canvas.width,canvas.height)
         const qr=jsQR(img.data,img.width,img.height)
-        if(qr) {stopVideo();scanner();findCode(qr.data);return}
+        if(qr) {
+          const picking=Boolean(pickerScanOwner)
+          stopVideo()
+          if(picking) {
+            pickerScanOwner=''
+            const text=qr.data.trim()
+            const place=text.includes('#place/')?state.places.byId.get(text.split('#place/').pop()):state.places.byCode.get(text.toUpperCase())
+            return place?.id?choosePlace(place.id):notify('QR นี้ไม่ใช่ที่จัดเก็บ')
+          }
+          scanner();findCode(qr.data);return
+        }
       }
       setTimeout(read,160)
     }
@@ -300,10 +383,16 @@ placeEditor.addEventListener('submit',async e=>{
     }
     placeEditor.close()
     if(form.dataset.inline==='yes') {
-      const pick=panel.querySelector('[name=placeId]')
-      pick.innerHTML=placeOptions(state.places,result.placeId)
-      pick.dispatchEvent(new Event('change',{bubbles:true}))
-      pick.focus()
+      const ownerForm=panel.querySelector('.place-picker')?.closest('form')
+      const pick=ownerForm?.elements.placeId
+      const node=state.places.byId.get(result.placeId)
+      if(pick&&node) {
+        pick.value=node.id
+        ownerForm.querySelector('.picked-name').textContent=node.name
+        ownerForm.querySelector('.picked-path').textContent=node.path
+        ownerForm.querySelector('.picked-code').textContent=node.code
+      }
+      if(placePickerDialog.open) updatePicker(result.placeId)
     } else {
       go('places',{placePage:result.placeId})
       notify(input.kind==='delete'?'ลบที่เก็บแล้ว':'บันทึกที่เก็บแล้ว')
@@ -351,6 +440,15 @@ document.addEventListener('click',e=>{
     theme();render();return
   }
   if(!state.online) return notify('กำลังรอการเชื่อมต่อ')
+  if(act==='choose-place') {
+    const form=target.closest('form')
+    const picker=form?.querySelector('.place-picker')
+    if(picker) {
+      picker.dataset.owner=form.dataset.operation||crypto.randomUUID()
+      return openPlacePicker(picker.dataset.owner)
+    }
+    return
+  }
   if(Object.hasOwn(pages,act)) return go(act)
   if(act==='open-place') return go('places',{placePage:id})
   if(act==='place-filter') return go('inventory',{place:id?'id:'+id:'none'})

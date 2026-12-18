@@ -7,11 +7,12 @@ export const placeOptions=(places,selected='',none='ยังไม่ระบ�
   option('',none,selected)+places.list.map(p=>option(p.id,title(p),selected)).join('')
 
 export function placePicker(places,selected='') {
-  return `<div class="place-picker">
-    <label>ที่จัดเก็บ<select name="placeId">${placeOptions(places,selected)}</select></label>
-    <div><small class="picked-path">${escape(places.byId.get(selected)?.path||'เลือกได้ทุกระดับ')}</small>
-    ${button('inline-place','สร้างที่เก็บ','Plus','link')}</div>
-  </div>`
+  const location=places.byId.get(selected)
+  return `<section class="place-picker"><input type="hidden" name="placeId" value="${escape(selected)}">
+    <div class="picked-summary"><span class="tile blue">${icon('MapPin')}</span><div class="grow"><b class="picked-name">${escape(location?.name||'ยังไม่ระบุที่เก็บ')}</b>
+    <small class="picked-path">${escape(location?.path||'แตะเพื่อเลือกอาคาร ห้อง และตำแหน่งย่อย')}</small><small class="picked-code">${escape(location?.code||'')}</small></div></div>
+    <div class="place-pick-actions">${button('choose-place','เลือกตำแหน่ง','FolderTree','secondary grow')}${button('inline-place','เพิ่ม','Plus','link')}</div>
+    </section>`
 }
 
 export function moveForm(item,places) {
@@ -47,7 +48,7 @@ export function placesPage({places,placePage}) {
     `<div class="place-intro blueprint"><b>เลือกเก็บของได้ทุกระดับ</b><div>พื้นที่ → ห้อง → ตู้ → ชั้น → กล่อง</div></div>`
   const children=p.depth===5?'':`<section class="card">
     <div class="panel-head"><h2>${levels[p.depth+1]} <small>· ${p.children.length}</small></h2>${add}</div>
-    ${p.children.map(childRow).join('') || '<small class="place-hint">'+(current?'วางของที่นี่ได้เลย หรือเพิ่มระดับย่อย':'เริ่มจากเพิ่มอาคารหรือพื้นที่ เช่น บ้านหลัก')+'</small>'}
+    ${p.children.map(childRow).join('') || '<small class="place-hint">'+(current?'วางของที่นี่ได้เลย หรือเพิ่มระดับย่อย':'เริ่มจากเพิ่มอาคารช่างหรือพื้นที่')+'</small>'}
     </section>`
   const jump=places.list.length?`<select id="place-jump" aria-label="ไปยังที่จัดเก็บ">${placeOptions(places,p.id,'ไปยังที่จัดเก็บ · ทั้งหมด')}</select>`:''
   const contents=current?
@@ -89,6 +90,6 @@ export function updatePlaceFields(form,places) {
   if(!parent) return
   const depth=parent.depth+1
   form.querySelector('#level-name').textContent='ชื่อ'+levels[depth]
-  form.elements.namedItem('name').placeholder=['','บ้านหลัก','ห้องเครื่องมือ','ตู้ A','ชั้น 1','กล่อง C'][depth]
+  form.elements.namedItem('name').placeholder=['','อาคารช่าง','ห้องเครื่องมือ','ตู้ A','ชั้น 1','กล่อง C'][depth]
   form.querySelector('#level-preview').textContent='ระดับ '+depth+'/5 · '+(parent.path?parent.path+' / ':'')+levels[depth]
 }
