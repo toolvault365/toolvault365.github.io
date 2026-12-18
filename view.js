@@ -5,7 +5,7 @@ import {SlidersHorizontal, ChevronLeft, FlaskConical, Trash2, LayoutDashboard, P
   Camera, RotateCw, Boxes, ClipboardList, UserRound, ImagePlus, ArrowLeft, Info, RefreshCw} from 'lucide'
 import {actions,groups,day,available,isStock,isLow,overdue,value} from './store.js'
 import {version} from './package.json'
-import {isSampleCode,sampleCount} from './samples.js'
+import {isSampleCode,sampleCount,sampleIndex} from './samples.js'
 const displayName = user=> (user.displayName?.trim() || user.providerData?.find(p=>p.displayName)?.displayName?.trim() || user.email.split('@')[0]).split(/\s+/)[0]
 const credit = '<p class="foot">Develop by Rerk Yanil</p>'
 
@@ -104,6 +104,16 @@ export function dashboard({items,events,batch}) {
 }
 export function groupTile(i) {
   if(i.thumbnail?.toBase64) return '<img class="item-thumb" alt="" src="data:image/jpeg;base64,'+i.thumbnail.toBase64()+'">'
+  const slot=sampleIndex(i.id)
+  if(slot!==undefined) {
+    // The illustrations have uneven margins. Center a square on each drawing.
+    const row=Math.floor(slot/5)
+    const x=[116,341,563,794,1026][slot%5]
+    const y=[134,377,614,848,1067,1276][row]
+    const size=[222,222,222,222,218,220][row]
+    const box=[x-size/2,y-size/2,size,size].join(' ')
+    return '<svg class="item-thumb sample-art" viewBox="'+box+'" aria-hidden="true"><image href="./samples.webp" width="1145" height="1374"/></svg>'
+  }
   const tone = {TL:'blue',SP:'purple',CS:'orange',AC:'green'}[i.group]
   return '<span class="tile '+tone+'">'+icon(groups[i.group][1],22)+'</span>'
 }
@@ -157,7 +167,7 @@ export function settings({user,dark,batch}) {
     ${button('help','คู่มือการใช้งาน','Info','row')}
     ${button('logout','ออกจากระบบ','LogOut','row danger')}</section>
     <section class="card trial"><h2>${icon('FlaskConical')} เมนูพิเศษช่วงทดสอบ</h2>
-      <p>${batch?'มีข้อมูลตัวอย่าง '+sampleCount+' รายการในคลัง':'ลองใช้ข้อมูล '+sampleCount+' รายการ ครบทั้ง 4 กลุ่ม'} รวมถึงการยืมและสต็อกใกล้หมด</p>
+      <p>${batch?'มีข้อมูลตัวอย่าง '+sampleCount+' รายการในคลัง':'ลองใช้ข้อมูล '+sampleCount+' รายการ ครบทั้ง 4 กลุ่ม'} พร้อมภาพการ์ตูนทุกรายการ มีตัวอย่างการยืมและสต็อกใกล้หมด</p>
       <button data-act="seed" class="row" ${batch?'disabled':''}>${icon('Plus')} เพิ่มข้อมูลตัวอย่าง</button>
       <button data-act="purge" class="row danger" ${batch?'':'disabled'}>${icon('Trash2')} ล้างข้อมูลตัวอย่างทั้งหมด</button>
     </section>${credit}`

@@ -1,6 +1,6 @@
 import {Bytes, getDocFromServer,collection, doc, onSnapshot, runTransaction, serverTimestamp, query, orderBy, limit} from 'firebase/firestore'
 import {db} from './firebase.js'
-import {samplesRef,saveSample,isSampleCode} from './samples.js'
+import {samplesRef,saveSample,isSampleCode,completeSamples} from './samples.js'
 
 export const groups = {
   TL: ['เครื่องมือช่าง','Drill','DR','สว่าน'],
@@ -34,7 +34,7 @@ export function subscribe(onData,onError) {
         fresh.delete(name)
       } else {
         fresh.add(name)
-        data[name] = name==='samples' ? snapshot.data() : snapshot.docs.map(d=>({...d.data(),id:d.id}))
+        data[name] = name==='samples' ? completeSamples(snapshot.data()) : snapshot.docs.map(d=>({...d.data(),id:d.id}))
       }
       if(fresh.size !== Object.keys(streams).length) return onData(null)
       const samples=data.samples

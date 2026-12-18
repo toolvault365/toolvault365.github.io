@@ -3,9 +3,8 @@ import {db} from './firebase.js'
 
 export const samplesRef = doc(db,'testing','sampleInventory')
 export const isSampleCode = code => code.startsWith('DEMO-')
-export const sampleCount = 12
-
-function seed(batch,today) {
+// Ordered like samples.webp, left to right. Match pictures by ID even after filtering.
+function buildCatalog() {
   const items=[]
   function add(code,name,brand,model,location,price,qty,minimum,unit='ชิ้น') {
     const [group,prefix]=code.split('-')
@@ -26,6 +25,42 @@ function seed(batch,today) {
   add('CS-CD-0001','ใบตัด 4 นิ้ว','Bosch','105 มม.','กล่อง C',22,6,10,'ใบ')
   add('AC-BT-0001','แบตเตอรี่ 18V','Makita','BL1850B','ตู้ A / ชั้น 1',2500)
   add('AC-CH-0001','แท่นชาร์จเร็ว','Makita','DC18RC','ตู้ A / ชั้น 1',1800)
+  add('TL-HM-0001','ค้อนหงอน 16 ออนซ์','Stanley','ด้ามไฟเบอร์','แผงแขวน B',340)
+  add('TL-TM-0001','ตลับเมตร 5 เมตร','Tajima','5 ม. × 25 มม.','ตู้ B / ชั้น 1',280)
+  add('TL-PL-0001','คีมปากจิ้งจก 8 นิ้ว','Knipex','03 02 200','แผงแขวน B',750)
+  add('TL-SD-0001','ไขควงปากแบน','Vessel','6 × 100 มม.','แผงแขวน B',145)
+  add('TL-AW-0001','ประแจเลื่อน 10 นิ้ว','King Tony','250 มม.','แผงแขวน B',460)
+  add('TL-LV-0001','ระดับน้ำ 60 ซม.','Stanley','อะลูมิเนียม','แผงแขวน B',580)
+  add('TL-JS-0001','เลื่อยจิ๊กซอว์ไฟฟ้า','Makita','4329','ตู้ A / ชั้น 2',2650)
+  add('TL-GG-0001','ปืนกาวร้อน','ทั่วไป','60 W','ตู้ A / ชั้น 2',220)
+  add('SP-GR-0001','เฟืองทองเหลือง','ทั่วไป','20 ฟัน','ลิ้นชัก 3',85,8,3,'ตัว')
+  add('SP-SR-0001','สปริงกด','ทั่วไป','10 × 30 มม.','ลิ้นชัก 3',12,25,10,'ตัว')
+  add('SP-TB-0001','สายพานไทม์มิ่ง','Mitsuboshi','5M-300','ลิ้นชัก 4',190,1,2,'เส้น')
+  add('SP-FU-0001','ฟิวส์ใบมีด 20 A','Littelfuse','ATO','ลิ้นชัก 4',10,14,5,'ตัว')
+  add('CS-SA-0001','กระดาษทราย เบอร์ 120','3M','P120','กล่อง D',15,30,10,'แผ่น')
+  add('CS-ET-0001','เทปพันสายไฟ สีดำ','3M','19 มม. × 10 ม.','กล่อง D',35,4,5,'ม้วน')
+  add('CS-CT-0001','เคเบิลไทร์ สีดำ','ทั่วไป','200 มม.','กล่อง D',0.8,150,50,'เส้น')
+  add('CS-LU-0001','สเปรย์หล่อลื่น','WD-40','400 มล.','ตู้ C / ชั้น 1',185,6,2,'กระป๋อง')
+  add('AC-SG-0001','แว่นตานิรภัย เลนส์ใส','3M','Virtua','ตู้ B / ชั้น 1',125)
+  add('AC-TB-0001','กล่องเครื่องมือเหล็ก','ทั่วไป','18 นิ้ว','ตู้ B / ชั้น 3',890)
+  return items
+}
+
+const catalog=buildCatalog()
+export const sampleCount=catalog.length
+const slots=new Map(catalog.map((item,index)=>[item.id,index]))
+export const sampleIndex=id=>slots.get(id)
+
+// Extend older sets in memory. Persist the additions only on the next demo transaction.
+export function completeSamples(data) {
+  if(!data) return
+  const present=new Set(data.items.map(i=>i.id))
+  const added=catalog.filter(i=>!present.has(i.id)).map(i=>({...i}))
+  return added.length ? {...data,items:data.items.concat(added)} : data
+}
+
+function seed(batch,today) {
+  const items=catalog.map(i=>({...i}))
   const now=Date.now()
   const events=[]
   const loans=[[1,2],[4]]
@@ -57,7 +92,7 @@ export function setSamples(previousBatch,today) {
 }
 
 export async function saveSample(tx,action,input,operationId,changeStock,loanChanges) {
-  const data=(await tx.get(samplesRef)).data()
+  const data=completeSamples((await tx.get(samplesRef)).data())
   if(!data || data.batch!==input.batch) throw new Error('ชุดตัวอย่างเปลี่ยนแล้ว กรุณาเลือกใหม่')
   const previous=data.events.find(e=>e.id===operationId)
   if(previous) return previous

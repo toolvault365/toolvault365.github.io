@@ -10,6 +10,7 @@ const files = new Map([
   ['/toolbox.svg','image/svg+xml'],
   ['/manifest.webmanifest','application/manifest+json'],
   ['/icon-192.png','image/png'],
+  ['/samples.webp','image/webp'],
   ['/icon-512.png','image/png']
 ])
 http.createServer(async(req,res)=>{
